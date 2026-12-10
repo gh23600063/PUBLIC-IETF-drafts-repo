@@ -1,0 +1,1008 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rfc version="3" ipr="trust200902" category="std" submissionType="IETF"
+     docName="draft-mw-oauth-actor-chain-declared-full-00" xml:lang="en"
+     updates="8693, 9068" consensus="true" symRefs="true" sortRefs="true" tocInclude="true">
+  <front>
+    <title abbrev="OAuth Actor Chain: Declared Full">OAuth Actor Chain: Declared Full Profile</title>
+    <seriesInfo name="Internet-Draft" value="draft-mw-oauth-actor-chain-declared-full-00"/>
+    <author initials="A." surname="Prasad" fullname="A Prasad">
+      <address><email>ap1729@gmail.com</email></address>
+    </author>
+    <author initials="R." surname="Krishnan" fullname="Ram Krishnan">
+      <address><email>ramkri123@gmail.com</email></address>
+    </author>
+    <author initials="D." surname="Lopez" fullname="Diego R. Lopez">
+      <address><email>diego.r.lopez@telefonica.com</email></address>
+    </author>
+    <author initials="S." surname="Addepalli" fullname="Srinivasa Addepalli">
+      <address><email>srinivasa.addepalli@aryaka.com</email></address>
+    </author>
+    <author initials="S." surname="Krishnan" fullname="Suresh Krishnan">
+      <address><email>suresh.krishnan@gmail.com</email></address>
+    </author>
+    <date year="2026" month="December" day="9"/>
+    <area>Security</area>
+    <workgroup>Individual Submission</workgroup>
+    <keyword>OAuth</keyword>
+    <keyword>token exchange</keyword>
+    <keyword>delegation</keyword>
+    <abstract>
+      <t>A protected resource can require the complete sequence of actors that an authorization server
+        accepted along the delegation path of an access token. This document specifies the Declared Full
+        profile of OAuth Actor Chain for that use. It defines how a client starts a workflow, extends it by
+        token exchange, and receives a signed JSON Web Token (JWT) access token carrying the workflow identifier, profile,
+        and complete nested actor history. It also specifies how a resource validates the declaration and
+        how cooperating authorization servers can preserve it across a trust boundary. The issuing server
+        attests to the history. A resource can also authenticate the live presenter when the issuer
+        binds the current actor to a key and the presenter proves possession of that key.
+        This document updates RFC 8693 and RFC 9068 for this profile's exchange error responses
+        and client validation of returned tokens.</t>
+    </abstract>
+    <note removeInRFC="true">
+      <name>Note to Reviewers</name>
+      <t>This individual draft is a local co-author review edition extracted from OAuth Actor Chain
+        revision -03. The byline follows the published document. Each listed author is asked to confirm the
+        text, attribution, and contact details before submission.</t>
+    </note>
+  </front>
+  <middle>
+    <section anchor="purpose">
+      <name>Introduction</name>
+      <t>OAuth 2.0 Token Exchange defines the <tt>act</tt> claim for an actor and nested prior actors
+        <xref target="RFC8693"/>. A recipient cannot tell from the nesting alone whether it has seen every
+        actor on the accepted path. In Declared Full, the issuer signs <tt>actp</tt> with the value
+        <tt>declared-full</tt> alongside that history. This gives a recipient that trusts the issuer for
+        this purpose an explicit basis for interpreting completeness.</t>
+      <t>An authorization server (AS) starts a workflow by binding its subject and
+        first actor at bootstrap. The initiating actor redeems the resulting context for a
+        root access token. Each accepted native extension adds one authenticated actor
+        to the path. A resource verifies the signed declaration when it receives the
+        token. Cooperating ASs can also carry the same path across a trust boundary.</t>
+      <t>This document extracts one profile of <xref target="ACTOR-CHAIN-03"/>. The series began with the
+        SPICE Actor Chain draft of 25 February 2026 <xref target="SPICE-ACTOR-CHAIN-00"/> and continued in
+        OAuth. The parent defines six profiles. This individual submission defines only Declared Full and
+        leaves the parent series in place. The companion overview <xref target="ACTOR-CHAIN-OVERVIEW"/>
+        explains how the profiles combine assurance and disclosure. Implementers can implement the
+        flows below using this document and its normative references.</t>
+    </section>
+    <section anchor="worked-exchange">
+      <name>Example of C's exchange for D</name>
+      <t>The AS at <tt>https://as.example/</tt> started a workflow for subject U with A
+        as the first actor. A obtained a token addressed to B's service. B exchanged
+        it for a token addressed to C's service. The AS authorizes C to exchange that
+        token, act for U, and obtain <tt>review:read</tt> at D. C and D may see the whole
+        path. All three ActorIDs use the AS's namespace.</t>
+      <section anchor="example-inputs">
+        <name>The two JWTs sent by C</name>
+        <t>C received a bearer access token with U as its subject and
+          <tt>https://c.example/</tt> as its audience. Its accepted path is A, then B. Both the input
+          and output access tokens use ES256 and <tt>typ=at+jwt</tt>, with a <tt>kid</tt>
+          for the AS signing key. Times and identifiers are illustrative.</t>
+        <sourcecode type="json" name="input-claims.json"><![CDATA[{
+  "iss": "https://as.example/", "sub": "U",
+  "aud": "https://c.example/", "client_id": "B",
+  "iat": 1800000000, "exp": 1800000300, "jti": "in-B-1",
+  "scope": "review:read",
+  "actp": "declared-full", "acti": "H3qvLZYmYk12SqaNw4Fm_g",
+  "act": {
+    "iss": "https://as.example/", "sub": "B",
+    "act": {"iss": "https://as.example/", "sub": "A"}
+  }
+}]]></sourcecode>
+        <t>C authenticates with a JWT it signs using its registered client key under
+          <xref target="RFC7523"/> as updated by <xref target="RFC10070"/>. The protected type is
+          <tt>client-authentication+jwt</tt>. The sole audience is the AS issuer
+          identifier, <tt>https://as.example/</tt>. The AS maps the registered client C
+          to its actor identity.</t>
+        <sourcecode type="json" name="assertion-claims.json"><![CDATA[{
+  "iss": "C", "sub": "C", "aud": "https://as.example/",
+  "iat": 1800000010, "exp": 1800000070, "jti": "auth-C-1"
+}]]></sourcecode>
+      </section>
+      <section anchor="example-request">
+        <name>Exchange request</name>
+        <t>C posts to <tt>https://as.example/token</tt> using
+          <tt>application/x-www-form-urlencoded</tt>. The JSON shows the decoded
+          fields. The bracketed values stand for the two compact JWTs.</t>
+        <sourcecode type="json" name="exchange-fields.json"><![CDATA[{
+  "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+  "subject_token": "<incoming access token>",
+  "subject_token_type":
+    "urn:ietf:params:oauth:token-type:access_token",
+  "requested_token_type":
+    "urn:ietf:params:oauth:token-type:access_token",
+  "resource": "https://d.example/review",
+  "scope": "review:read",
+  "actor_chain_profile": "declared-full",
+  "client_assertion_type":
+    "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+  "client_assertion": "<C client assertion>"
+}]]></sourcecode>
+      </section>
+      <section anchor="example-response">
+        <name>Successor token and presentation to D</name>
+        <t>The AS validates the incoming token, authenticates C and authorizes C for U,
+          the target, the scope and full disclosure. It appends C. Chronological
+          A, B, C is encoded as C containing B containing A.</t>
+        <sourcecode type="json" name="output-claims.json"><![CDATA[{
+  "iss": "https://as.example/", "sub": "U",
+  "aud": "https://d.example/review", "client_id": "C",
+  "iat": 1800000010, "exp": 1800000300, "jti": "out-C-1",
+  "scope": "review:read",
+  "actp": "declared-full", "acti": "H3qvLZYmYk12SqaNw4Fm_g",
+  "act": {
+    "iss": "https://as.example/", "sub": "C",
+    "act": {
+      "iss": "https://as.example/", "sub": "B",
+      "act": {"iss": "https://as.example/", "sub": "A"}
+    }
+  }
+}]]></sourcecode>
+        <t>The response carries the JWT as <tt>access_token</tt>, the requested access
+          token type as <tt>issued_token_type</tt>, <tt>token_type=Bearer</tt>,
+          <tt>expires_in=290</tt> and <tt>scope=review:read</tt>. C checks the result
+          before presenting it to D.</t>
+        <t>D verifies the trusted issuer and signature, audience, validity, granted
+          scope, and required Actor Chain claims. The signed profile tells D that A,
+          B, C is the complete path the AS accepted for this token. Earlier actors
+          remain informational for access control. If D also needs to verify live
+          C, C requests a DPoP-bound successor and presents its key proof to D.
+          The input token in this example remains bearer in either run
+          (<xref target="presenter"/>).</t>
+      </section>
+    </section>
+    <section anchor="conformance">
+      <name>Terminology and profile selection</name>
+      <t>The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT",
+        "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as
+        described in BCP 14 <xref target="RFC2119"/> <xref target="RFC8174"/> when, and only when, they
+        appear in all capitals.</t>
+      <t>The <em>subject</em> is the party or context represented by the workflow. An <em>actor</em> is an
+        entity the AS authenticates and authorizes for a transition. The <em>current actor</em> is the
+        latest such actor on the token's path. A <em>presenter</em> is the entity offering a token to a
+        recipient. An AS establishes the current actor independently of possession of the subject token.
+        Its authenticated client-to-actor and actor-to-subject authorization bindings are deployment
+        policy.</t>
+      <t>An implementation applies the rules for the roles it performs as client, AS, or resource. Native
+        issuance consists of <tt>root</tt> and <tt>extend</tt>. <xref target="preserve"/> applies when the
+        peers support cross-domain preservation. <xref target="introspection"/> applies when a resource
+        uses introspection. Those are capability and deployment choices within the same profile.</t>
+      <t>At bootstrap, root redemption, and token exchange, the client selects
+        <tt>declared-full</tt> in exactly one <tt>actor_chain_profile</tt> field.
+        At bootstrap the AS <bcp14>MUST</bcp14> return the selected <tt>actp</tt> in the
+        authenticated binding or reject the request. At issuance the AS <bcp14>MUST</bcp14>
+        sign that same <tt>actp</tt> in the access token or preservation grant, or reject
+        the request. When redeeming a preservation grant, the destination AS takes the
+        selection from the signed grant. <tt>actp</tt> and <tt>acti</tt> are immutable within
+        a workflow.</t>
+      <t>Implementations
+        <bcp14>MUST NOT</bcp14> infer a profile from a nested <tt>act</tt>, from local defaults, or from
+        absence of evidence. An absent <tt>actp</tt> leaves ordinary OAuth semantics intact. A party
+        requiring Declared Full <bcp14>MUST</bcp14> reject a token with absent or different <tt>actp</tt>.
+        Other profiles advertised by a peer can coexist with this one.</t>
+      <t>Implementations <bcp14>MUST</bcp14> reject duplicate JSON members, missing required members,
+        malformed types, and unknown profile or transition values in profile processing. No proof version,
+        evidence selector, transition parameter, or additional grant type is needed for native issuance.
+        The values <tt>root</tt>, <tt>extend</tt>, and <tt>preserve</tt> name operations in this
+        specification.</t>
+    </section>
+    <section anchor="tokens">
+      <name>Workflow state and signed access tokens</name>
+      <t>The AS <bcp14>MUST</bcp14> issue a signed JWT access token <xref target="RFC7515"/>
+        <xref target="RFC7519"/> with <tt>iss</tt>, <tt>sub</tt>, <tt>aud</tt>, <tt>iat</tt>, <tt>exp</tt>,
+        <tt>jti</tt>, <tt>actp</tt>, <tt>acti</tt>, and <tt>act</tt>. The applicable
+        OAuth access-token profile governs the other claims. The AS <bcp14>SHOULD</bcp14>
+        use the JWT access-token type <tt>at+jwt</tt>. An issuer or resource using this
+        type follows <xref target="RFC9068"/>, including its <tt>client_id</tt> claim
+        and algorithm support requirements. Tokens <bcp14>SHOULD</bcp14> expire one
+        to ten minutes after issuance.</t>
+      <t>This document updates Section 6 of <xref target="RFC9068"/> for a client that
+        explicitly selects Declared Full. That client inspects the signed JWT to perform
+        the returned-token checks in <xref target="validation-by-role"/>. For other
+        OAuth transactions the client continues to treat access tokens as opaque.</t>
+      <t>When creating the bootstrap context for a root, the AS <bcp14>MUST</bcp14>
+        generate <tt>acti</tt> with a cryptographically secure
+        pseudorandom generator providing at least 122 bits of entropy. The identifier is an opaque,
+        workflow-local string. It <bcp14>MUST NOT</bcp14> encode actor identities, the profile, targets, or
+        business data. The root uses this identifier, and every successor on every branch
+        retains it. The <tt>jti</tt> identifies an individual JWT. Neither identifier grants authority.</t>
+      <t>An ActorID is a JSON object with exactly two non-empty string members,
+        <tt>iss</tt> (an absolute issuer URI) and <tt>sub</tt> (the actor's identifier
+        in that issuer's namespace). Equality compares both
+        decoded strings exactly, including case. Every issued <tt>act</tt> node carries that pair. Its
+        optional nested <tt>act</tt> object carries the immediately preceding node. The first actor has no
+        nested <tt>act</tt>. Reading from the innermost object outward reconstructs the ordered occurrences
+        from root to current. For interoperability, an issuer can construct each new node
+        using only <tt>iss</tt>, <tt>sub</tt>, and the nested <tt>act</tt> when present.
+        Peers using additional identity claims follow Section 4.1 of <xref target="RFC8693"/>
+        and the applicable disclosure policy. Preservation carries the entire existing
+        <tt>act</tt> value unchanged (<xref target="preserve"/>). Only <tt>iss</tt> and
+        <tt>sub</tt> determine ActorID equality. The token-level
+        <tt>iss</tt> identifies the declaring AS and the token-level <tt>sub</tt> names the subject.</t>
+      <t>The AS <bcp14>MUST</bcp14> include the entire accepted path for this token in <tt>act</tt>, with
+        its current actor outermost. It <bcp14>MUST NOT</bcp14> put <tt>actc</tt> or <tt>acte</tt> in a
+        Declared token. The client omits <tt>actor_chain_step_proof</tt> and
+        <tt>actor_chain_view_opening</tt>. A recipient <bcp14>MUST</bcp14> reject either forbidden claim,
+        even when it is empty. An access token under this profile needs no per-actor signatures.</t>
+    </section>
+    <section anchor="discovery">
+      <name>Discovery and resource policy</name>
+      <t>The client <bcp14>MUST</bcp14> authenticate AS metadata under <xref target="RFC8414"/> and verify
+        its <tt>issuer</tt>. The AS <bcp14>MUST</bcp14> publish <tt>actor_chain_capabilities</tt>. Its
+        <tt>profiles</tt> list advertises the exact strings supported. An AS that issues roots
+        <bcp14>MUST</bcp14> also publish <tt>actor_chain_bootstrap_endpoint</tt>. The token endpoint and
+        its supported authentication methods have their usual OAuth metadata meanings. A client <bcp14>MUST
+        NOT</bcp14> assume an omitted capability. Unknown members of the capabilities object
+        <bcp14>MUST</bcp14> be ignored unless another specification defines their handling.</t>
+      <t>The following are selected fields for a Declared Full-only issuer. Empty arrays advertise no
+        support for the corresponding Verified features. An AS supporting additional profiles can advertise
+        additional values. Advertised issuance limits are informational. Every participant enforces its own
+        acceptance limits.</t>
+      <sourcecode type="json" name="issuer-metadata.json"><![CDATA[{
+  "issuer": "https://as.example/",
+  "token_endpoint": "https://as.example/token",
+  "actor_chain_bootstrap_endpoint": "https://as.example/bootstrap",
+  "actor_chain_capabilities": {
+    "profiles": ["declared-full"],
+    "proof_versions": [], "commitment_versions": [],
+    "evidence_versions": [], "coverage": [], "delivery": [],
+    "limits": {"max_depth": 10, "max_inline_bytes": 32768}
+  }
+}]]></sourcecode>
+      <t>The AS and client use authenticated resource policy, including applicable protected resource
+        metadata <xref target="RFC9728"/>. A resource requiring actor-signed evidence through
+        <tt>actor_chain_evidence_required</tt> cannot be served by Declared Full. The AS
+        <bcp14>MUST</bcp14> reject issuance for that target when it cannot meet the requirement. Absence of
+        this member says nothing about whether the resource trusts a declaration or permits full
+        disclosure. Sender-constraint requirements, including <tt>dpop_bound_access_tokens_required</tt>
+        where applicable, remain independent. A client preference cannot override resource policy.</t>
+    </section>
+    <section anchor="target-scope">
+      <name>Delegation authority, resource, and scope</name>
+      <t>At each actor transition the AS <bcp14>MUST</bcp14> authenticate the requester, establish its
+        ActorID, and authorize that actor for this subject, inbound authority or bootstrap basis, outgoing
+        resource, and effective scope. On extension it <bcp14>MUST</bcp14> establish that the current actor
+        was an intended recipient of the inbound token, directly or through an authorized
+        resource-to-client mapping. An audience match or successful client authentication alone is
+        insufficient. Local policy determines which delegation relationships are authorized. The
+        <tt>may_act</tt> claim can inform that decision under <xref target="RFC8693"/>. It does not record
+        an actor occurrence. An optional <tt>actor_token</tt> and its corresponding
+        <tt>actor_token_type</tt> can inform authorization. When used, the two parameters
+        <bcp14>MUST</bcp14> appear together and be validated under RFC 8693. The AS still
+        establishes the authenticated actor and preserves inherited history.</t>
+      <t>A native transition <bcp14>MUST</bcp14> request one <tt>resource</tt> under
+        <xref target="RFC8707"/>. It is a non-empty HTTPS resource identifier without user information or a
+        fragment, as in <xref target="RFC9728"/>. A query component <bcp14>SHOULD</bcp14> be omitted unless
+        required by the deployment. Compare the resource by Unicode code point after form decoding or
+        JSON unescaping. Implementations <bcp14>MUST NOT</bcp14> normalize Unicode or the URI, including
+        case, ports, slashes, percent-encoding within the identifier, or query order. A redirect does
+        not establish equality. Never dereference an identifier just because it occurs in a token or request.
+        Different actor transitions can target different resources.</t>
+      <t>The AS restricts the token audience to the authorized resource, using that resource value or its
+        established audience mapping. The recipient checks its own audience independently. A JWT
+        <tt>aud</tt> may be a string or an array. Comparisons use exact string equality. A mapping must be
+        known and authorized. If the request also supplies <tt>audience</tt>, it must agree with the
+        authorized mapping for the one resource. A conflicting or additional target fails with
+        <tt>invalid_target</tt>. A changed target is a new authorization decision.</t>
+      <t>Declared Full uses the OAuth scope rules in Section 3.3 of <xref target="RFC6749"/> and the
+        applicable grant. Scope tokens are case-sensitive. Sending each token once expresses
+        any non-empty requested scope set and works with peers that reject repeated values.
+        The AS <bcp14>MAY</bcp14> narrow the grant. It
+        <bcp14>MUST NOT</bcp14> exceed the authority accepted for this actor and request. An explicitly
+        requested scope is an upper bound, with set inclusion measured over lexical scope tokens. If scope
+        is omitted, the AS applies a documented authorized default or rejects under the governing OAuth
+        rules. It <bcp14>MUST</bcp14> still enforce the bootstrap or inbound authority ceiling. No
+        actor-proof canonical ordering or Verified empty-set default applies. Report a differing grant in
+        the token response as OAuth requires. A cross-domain mapping is addressed in
+        <xref target="preserve"/>.</t>
+    </section>
+    <section anchor="root">
+      <name>Authenticated bootstrap and root issuance</name>
+      <section anchor="bootstrap-request">
+        <name>Request a bootstrap context</name>
+        <t>The initiating client sends an HTTPS POST to <tt>actor_chain_bootstrap_endpoint</tt>
+          using the UTF-8 form encoding of Appendix B of <xref target="RFC6749"/>. It uses an
+          AS-authorized token endpoint authentication method. When the client authenticates with
+          a JWT, the client and AS apply <xref target="RFC7523"/> as updated by <xref target="RFC10070"/>.
+          The request contains
+          <tt>actor_chain_profile=declared-full</tt>, one <tt>resource</tt> and optional
+          <tt>scope</tt>. The AS <bcp14>MUST</bcp14> reject repeated fields.</t>
+        <t>The AS authenticates the actor, establishes the authorized workflow subject, and
+          authorizes the profile and target. It resolves requested or default scope before
+          creating the binding. It generates <tt>acti</tt> and creates a short-lived opaque
+          context bound to the authenticated actor, the values in the reply and its expiry.</t>
+      </section>
+      <section anchor="bootstrap-binding">
+        <name>Read the authenticated binding</name>
+        <t>Success is HTTP 200 with <tt>application/json</tt>, <tt>Cache-Control: no-store</tt>
+          and <tt>Pragma: no-cache</tt>. The reply carries the non-empty
+          <tt>actor_chain_bootstrap_context</tt> string and the
+          <tt>actor_chain_bootstrap_binding</tt> object.</t>
+        <sourcecode type="json" name="bootstrap-response.json"><![CDATA[{
+  "actor_chain_bootstrap_context": "ex-opaque-handle",
+  "actor_chain_bootstrap_binding": {
+    "actor": {"iss": "https://as.example/", "sub": "A"},
+    "acti": "H3qvLZYmYk12SqaNw4Fm_g", "actp": "declared-full",
+    "sub": "U", "accepting_issuer": "https://as.example/",
+    "target_context": {
+      "resource": "https://b.example/", "scope": "review:read"
+    },
+    "expires_in": 60
+  }
+}]]></sourcecode>
+        <t>The binding contains the members shown. Only <tt>target_context.scope</tt>
+          is optional. Each identifier is non-empty, and <tt>accepting_issuer</tt>
+          equals the authenticated metadata issuer. The AS returns the exact
+          <tt>resource</tt>. It includes <tt>target_context.scope</tt> using the scope
+          syntax of RFC 6749 when the maximum authorized scope set is non-empty and omits
+          it when that set is empty. The binding permits no additional members.
+          <tt>expires_in</tt> is a positive integer lifetime in
+          seconds from the response. A lifetime of at most 60 seconds is
+          <bcp14>RECOMMENDED</bcp14>.</t>
+        <t>The client checks its actor identity, issuer, subject binding, profile,
+          target, authorized scope and context lifetime. It ignores unknown top-level
+          response members and stops if a required field is missing or malformed.
+          At this stage it has a redemption context.</t>
+      </section>
+      <section anchor="bootstrap-redeem">
+        <name>Redeem for the first access token</name>
+        <t>The same actor authenticates as a confidential client under RFC 6749 at the token
+          endpoint. It sends <tt>grant_type=client_credentials</tt>,
+          <tt>actor_chain_profile=declared-full</tt>, the <tt>actor_chain_bootstrap_context</tt>,
+          the exact bound <tt>resource</tt> and optional <tt>scope</tt>. The AS checks its
+          own saved binding. A requested or default scope at redemption must fit within
+          the bound maximum.</t>
+        <t>For first redemption, the AS <bcp14>MUST</bcp14> check the actor, issuer, subject, workflow, profile,
+          resource, scope and unexpired, unconsumed context. Successful redemption consumes
+          the context and starts the path with that actor. The AS returns the signed access
+          token using Section 5.1 of <xref target="RFC6749"/>. The client checks the token
+          against the binding under <xref target="validate"/>.</t>
+      </section>
+    </section>
+    <section anchor="extend">
+      <name>Token exchange and full disclosure</name>
+      <t>The next actor authenticates to the AS and makes an RFC 8693 token endpoint request as in
+        <xref target="worked-exchange"/>. The grant type is
+        <tt>urn:ietf:params:oauth:grant-type:token-exchange</tt>. It supplies the inbound JWT in
+        <tt>subject_token</tt> with <tt>subject_token_type</tt> equal to
+        <tt>urn:ietf:params:oauth:token-type:access_token</tt>, the immutable <tt>actor_chain_profile</tt>,
+        one outgoing <tt>resource</tt>, and optional <tt>scope</tt>. To request an access token explicitly,
+        it uses <tt>requested_token_type</tt> with the same access-token type URI. A JWT serialization does
+        not change this token type.</t>
+      <t>The AS <bcp14>MUST</bcp14> validate the precursor token as specified in <xref target="validate"/>.
+        It checks its signature, trusted issuer, intended recipient relationship, validity, and applicable
+        sender binding before accepting its workflow state. It <bcp14>MUST</bcp14> authorize this requester
+        to exchange that token and act for its subject at the target. It <bcp14>MUST</bcp14> use
+        authoritative accepted state for that predecessor and branch. A caller-supplied <tt>act</tt>, an
+        ordinary JWT lacking native state, and a matching <tt>acti</tt> on another branch cannot establish
+        that state.</t>
+      <t>For each accepted extension the AS <bcp14>MUST</bcp14> preserve the workflow <tt>sub</tt>,
+        <tt>acti</tt>, and <tt>actp</tt>, append one occurrence of the authenticated actor, and encode the
+        previous path inside that new outermost <tt>act</tt>. A fresh authorized extension can append an
+        ActorID already present, including the current outermost identity. Equality of names alone does not
+        collapse two occurrences. Reusing an existing access token at its resource does not append an
+        occurrence.</t>
+      <t>The AS <bcp14>MUST</bcp14> authorize disclosure of the complete resulting path to the parties who
+        receive the token. If any required actor cannot be disclosed, it <bcp14>MUST</bcp14> reject
+        issuance. Silently truncating the path, switching profiles, or reusing a shorter predecessor would
+        invalidate the Full declaration. The AS signs the successor for the exact authorized target and
+        returns the token exchange response under Section 2.2.1 of <xref target="RFC8693"/>. The client
+        performs the returned-token checks in <xref target="validate"/>.</t>
+    </section>
+    <section anchor="validate">
+      <name>Access token validation</name>
+      <section anchor="common-validation">
+        <name>Common checks</name>
+        <t>The verifier <bcp14>MUST</bcp14> bound input size and validate the JWT syntax,
+          signature, permitted algorithm and key, exact trusted issuer, appropriate audience,
+          validity times and applicable sender binding. It checks <tt>jti</tt> under the
+          governing JWT profile and applies the replay rules in <xref target="replay"/>.
+          Use distinct validation rules for access tokens, client
+          assertions and preserve grants <xref target="RFC8725"/>. Use preconfigured
+          issuer trust and keys or authenticated issuer metadata. An untrusted header
+          or issuer identifier cannot supply a new trust anchor.</t>
+        <t>Require the exact signed profile, a non-empty string <tt>acti</tt>, and the entire
+          well-formed nested <tt>act</tt> within local limits. Reject duplicate members,
+          missing or malformed required claims, <tt>actc</tt> and <tt>acte</tt>.
+          The path is AS-declared. A recipient reporting it
+          <bcp14>MUST</bcp14> describe it as such.</t>
+      </section>
+      <section anchor="validation-by-role">
+        <name>Checks by role</name>
+        <dl>
+          <dt>AS accepting a predecessor</dt>
+          <dd><t>Validate the token for the inbound resource and establish that the
+            authenticated actor was an intended recipient. Apply the exchange and inbound
+            sender policy before accepting the predecessor as workflow state
+            (<xref target="extend"/>).</t></dd>
+          <dt>Client receiving a token</dt>
+          <dd><t>For exchange, check <tt>issued_token_type</tt> and the applicable
+            <tt>token_type</tt>. At root or extension, the client <bcp14>MUST</bcp14>
+            compare the signed <tt>actp</tt>, <tt>acti</tt> and <tt>sub</tt> with the
+            bootstrap binding or predecessor. The audience must match the authorized
+            outgoing mapping, the granted scope must fit its authorized ceiling, and
+            the disclosure must be authorized.</t>
+            <t>At root the client <bcp14>MUST</bcp14> verify that the path contains
+            only the ActorID in the authenticated bootstrap binding. At extension the
+            client <bcp14>MUST</bcp14> verify the inherited path in order and exactly
+            one new outermost occurrence. Its ActorID must equal the client's authenticated
+            actor identity for this exchange, as established by the deployment's
+            client-to-actor mapping. The client rejects a mismatch. For a preservation
+            grant or a token obtained by redeeming it, see <xref target="preserve"/>.</t></dd>
+          <dt>Protected resource accepting a presentation</dt>
+          <dd><t>Validate the token for this resource and apply subject, scope,
+            assurance, disclosure, and applicable current-actor or presenter policy.
+            Use earlier identities for informational purposes such as audit, as specified
+            in Section 4.1 of <xref target="RFC8693"/>. A policy requiring a complete AS
+            declaration can check the signed profile. The declaration alone cannot reveal
+            whether the trusted issuer omitted an actor.</t></dd>
+        </dl>
+      </section>
+      <section anchor="presenter">
+        <name>Binding the live presenter</name>
+        <t>A resource that relies on the current actor being the live presenter
+          <bcp14>MUST</bcp14> require a sender constraint, verify possession of the token-bound
+          key, and trust the issuer to bind that key to the authenticated outermost ActorID for
+          this resource. To establish that binding with DPoP <xref target="RFC9449"/>,
+          the AS authenticates the actor and validates the token endpoint proof. It
+          binds the outgoing token to the same actor's demonstrated public key
+          using its thumbprint in <tt>cnf.jkt</tt> <xref target="RFC7638"/>.
+          The response uses <tt>token_type=DPoP</tt>.</t>
+        <t>The resource verifies the DPoP presentation under RFC 9449. It checks the
+          proof signature, HTTP method and URI, freshness and applicable replay or
+          nonce rules. It compares <tt>ath</tt> to the hash of the exact access token
+          and checks the proof key thumbprint against <tt>cnf.jkt</tt>. HTTP URI
+          comparison for <tt>htu</tt> follows RFC 9449.</t>
+        <t>Issuance-side DPoP demonstrates possession of the key for the new token.
+          The AS <bcp14>MUST</bcp14> separately enforce the applicable exchange and
+          sender policy for the inbound token. This profile specifies no proof to
+          redeem a predecessor bound to a different actor's key. Another standardized
+          sender constraint <bcp14>MAY</bcp14> be used by agreement if it binds the
+          same authenticated actor and the resource verifies possession.</t>
+      </section>
+    </section>
+    <section anchor="preserve">
+      <name>Cross-domain preservation</name>
+      <t>Trusted domains can transfer the accepted path without adding an actor.
+        This optional flow uses OAuth Identity and Authorization Chaining Across
+        Domains <xref target="I-D.ietf-oauth-identity-chaining"/>. The source can
+        advertise the preserve token type through
+        <tt>identity_chaining_requested_token_types_supported</tt>. The client
+        confirms that its peers support this token type and the required mappings.</t>
+      <t>The JWT bearer grant in this flow redeems an AS-issued preserve assertion.
+        General JWT assertion grants and refresh-token issuance, redemption and
+        refresh-as-extension are outside this profile.</t>
+      <section anchor="preserve-issue">
+        <name>Get a preservation grant from the source AS</name>
+        <t>The client authenticates to the source token endpoint and sends
+          <tt>grant_type=urn:ietf:params:oauth:grant-type:token-exchange</tt>.
+          It sends the inbound JWT as <tt>subject_token</tt>, sets <tt>subject_token_type</tt> to
+          <tt>urn:ietf:params:oauth:token-type:access_token</tt>, and includes
+          <tt>actor_chain_profile=declared-full</tt>. It requests
+          <tt>urn:ietf:params:oauth:token-type:actor-chain-preserve</tt> in
+          <tt>requested_token_type</tt>.</t>
+        <t>The client identifies the destination AS by its URI in <tt>resource</tt>
+          or by its logical name in <tt>audience</tt>. Either parameter can identify
+          the destination on its own. Requested scopes follow Section 2.3.1 of
+          <xref target="I-D.ietf-oauth-identity-chaining"/>. The source validates the
+          incoming token, including its applicable sender constraint, and authorizes
+          the caller, the destination, the grant's authority, and full disclosure.
+          The exchange adds no actor.</t>
+        <t>The source returns the compact JWT authorization grant in
+          <tt>access_token</tt> with <tt>issued_token_type</tt> equal to the preserve
+          URN and <tt>token_type=N_A</tt> under Section 2.2.1 of <xref target="RFC8693"/>.
+          The grant carries <tt>iss</tt>, <tt>sub</tt>, <tt>aud</tt> identifying the
+          destination AS, <tt>iat</tt>, <tt>exp</tt> and <tt>jti</tt> alongside its
+          protected Actor Chain values. It is intended for grant redemption.</t>
+      </section>
+      <section anchor="preserve-redeem">
+        <name>Redeem at the destination AS</name>
+        <t>The client posts <tt>grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer</tt> and
+          the grant as <tt>assertion</tt>. It can indicate the destination
+          resource using <tt>resource</tt> or <tt>scope</tt> under Identity Chaining.
+          The destination uses the authenticated grant's <tt>actp</tt> to determine
+          the profile. The destination AS verifies the grant's type, signature, trusted
+          issuer, intended AS audience, validity and subject. It checks applicable client
+          authentication, replay policy, target and authority under Identity Chaining and
+          <xref target="RFC7523"/>. The grant audience identifies the destination AS by
+          its issuer identifier or token endpoint under Section 2.4.2 of
+          <xref target="I-D.ietf-oauth-identity-chaining"/>.</t>
+        <t>Before issuing a local access token, the destination AS <bcp14>MUST</bcp14>
+          require the signed <tt>actp</tt> to equal <tt>declared-full</tt>, <tt>acti</tt>
+          to be a non-empty string, and <tt>act</tt> to be a well-formed nested path under
+          <xref target="tokens"/>. It <bcp14>MUST</bcp14> reject a grant containing
+          <tt>actc</tt> or <tt>acte</tt>, even if empty. It relies on the trusted source AS
+          for the completeness of that path.</t>
+        <t>Both ASs <bcp14>MUST</bcp14> carry forward the exact decoded values of
+          <tt>actp</tt>, <tt>acti</tt> and the complete nested <tt>act</tt>. Reserializing
+          JSON is allowed. The grant and token <bcp14>MUST NOT</bcp14> carry <tt>actc</tt>
+          or <tt>acte</tt>. The path is unchanged even when the AS, audience or subject
+          representation changes. Ordinary-claim transcription requires authorized,
+          auditable mappings and cannot exceed the grant's authority. Reject an
+          unknown mapping, disclosure conflict, unmet resource requirement or a need
+          to alter these protected values.</t>
+        <t>The source compares the grant with its accepted input. The destination
+          compares its new token with the authenticated grant. The client checks
+          <tt>issued_token_type</tt> and <tt>token_type</tt> in the source response and
+          <tt>token_type</tt> in the destination response. A client that can authenticate
+          both artifacts on a leg can also compare their protected values.
+          A destination requiring
+          proof of continuity to the original token needs trusted access to that
+          original state. If the destination resource requires the live presenter
+          to be the unchanged outer actor, the destination AS <bcp14>MUST</bcp14>
+          establish that actor's key binding or reject. The resource verifies possession
+          as in <xref target="presenter"/>. A different redeemer's proof establishes
+          possession of the redeemer's key. A later authorized extension can add an actor.</t>
+      </section>
+      <section anchor="preserve-jose">
+        <name>Grant signature and type</name>
+        <t>The compact JWS protected header <bcp14>MUST</bcp14> contain exactly
+          <tt>alg</tt>, <tt>kid</tt>, and <tt>typ</tt>. Its type is
+          <tt>oauth-act-preserve+jwt</tt>. Peers implementing preservation
+          <bcp14>MUST</bcp14> support ES256 <xref target="RFC7518"/> and use it
+          unless every intended verifier supports an allowed alternative through
+          authenticated metadata, configuration or prior agreement. Other algorithms
+          <bcp14>MUST</bcp14> be fully specified registered asymmetric algorithms
+          accepted by verifier policy <xref target="RFC9864"/>. Reject <tt>none</tt>,
+          symmetric algorithms and the deprecated polymorphic <tt>EdDSA</tt>.</t>
+        <t>Select the allowed algorithms before inspecting the header and verify with
+          an unambiguous key authorized for the expected issuer, algorithm, type and
+          time. Enforce the key's type, curve and usage restrictions. The <tt>kid</tt>
+          hint is issuer-scoped. Signers <bcp14>MUST NOT</bcp14> reuse it in that
+          namespace for a different key while prior grants can still be accepted.</t>
+      </section>
+    </section>
+    <section anchor="introspection">
+      <name>Token introspection</name>
+      <t>A resource <bcp14>MAY</bcp14> send the exact presented JWT to an authenticated
+        OAuth token introspection endpoint <xref target="RFC7662"/> to check its status.
+        It still validates the signed JWT and any sender proof itself. The signed
+        <tt>actp</tt> and <tt>act</tt> supply the Full declaration.</t>
+      <dl>
+        <dt>Unauthorized endpoint caller</dt>
+        <dd><t>Use the RFC 7662 authentication error for invalid credentials or
+          insufficient privileges to use the endpoint.</t></dd>
+        <dt>Inactive or undisclosable token</dt>
+        <dd><t>Return HTTP 200 with <tt>{"active":false}</tt> and no actor state
+          when the token is inactive or the authenticated caller is unauthorized for
+          this token.</t></dd>
+        <dt>Authorized active token</dt>
+        <dd><t>The endpoint returns HTTP 200 with <tt>active</tt> set to the JSON
+          Boolean <tt>true</tt>. The response can include
+          <tt>act</tt>, <tt>actp</tt>, and <tt>acti</tt>. If returned, they
+          <bcp14>MUST</bcp14> equal their signed values. Omit a field the caller may
+          not see. Never return a truncated path as Full. For a DPoP-bound token,
+          the endpoint <bcp14>MUST</bcp14> include the matching <tt>cnf.jkt</tt>, even
+          when it omits all actor claims. If it includes <tt>token_type</tt>, the value
+          <bcp14>MUST</bcp14> be <tt>DPoP</tt> (Section 6.2 of <xref target="RFC9449"/>).</t></dd>
+      </dl>
+      <t>A resource that requires introspection <bcp14>MUST</bcp14> reject the
+        presentation with HTTP 401 and <tt>invalid_token</tt> if the authenticated
+        response reports inactivity or contradicts the signed token. An active response
+        containing <tt>actc</tt> or <tt>acte</tt> contradicts a Declared Full token.
+        For a DPoP-bound
+        JWT, an active response that omits the matching <tt>cnf.jkt</tt> or reports
+        another token type also fails this check. When the resource cannot obtain
+        an authenticated status response with a Boolean <tt>active</tt>, it returns
+        HTTP 503 as specified in <xref target="errors"/>.</t>
+      <t>For a bearer JWT, an authorized response containing only <tt>active</tt>
+        can confirm activity. The resource reads the declaration from the signed
+        token. A Declared Full introspection response omits <tt>actc</tt> and
+        <tt>acte</tt>. Limit response bytes, calls and cache lifetime. Cached status
+        or state respects expiry, revocation, key status and disclosure policy.</t>
+    </section>
+    <section anchor="replay">
+      <name>Replay, retries, and fan-out</name>
+      <t>Authenticate the current requester and check applicable grant, target, sender, scope, and
+        disclosure policy before issuance. The AS creates at most one root per bootstrap context.
+        It checks validity before consumption and coordinates redemption across accepting instances.
+        Failed authentication or authorization <bcp14>MUST NOT</bcp14> consume an otherwise
+        eligible context. If authoritative state needed for a safe decision is unavailable,
+        fail closed as in <xref target="errors"/>.</t>
+      <t>Declared Full supplies no actor-signed <tt>request_id</tt>, replay-key tuple, or retained
+        acceptance artifact to match exact retries. Apply the replay and freshness rules of the client
+        authentication, enclosing access token or authorization grant, and sender constraint. Resending an
+        extension has no Declared Full exactly-once or identical-response guarantee. A consumed bootstrap
+        context cannot establish a fresh root. A client faced with an uncertain outcome cannot infer one
+        new actor occurrence from each HTTP attempt. Deployments providing recovery must preserve current
+        authorization, disclosure, and the one-time root binding.</t>
+      <t>Separate authorized exchanges of one predecessor can produce different successors, each targeted
+        to one resource. They carry the same workflow identifier. A complete path is scoped to the returned
+        token's branch. The recipient cannot enumerate siblings, prove branch uniqueness, or merge
+        histories using <tt>acti</tt>. A preservation grant uses the enclosing grant's replay controls and
+        creates no actor transition replay record.</t>
+    </section>
+    <section anchor="errors">
+      <name>Errors, challenges, and availability</name>
+      <t>The bootstrap endpoint returns OAuth JSON errors, normally HTTP 400. Client-authentication
+        failures use the governing OAuth rules, including HTTP 401 and the appropriate challenge where
+        required. Token endpoint responses use <xref target="RFC6749"/> and <xref target="RFC8693"/>. Use
+        the following Actor Chain classifications. For token exchanges that explicitly select
+        this profile, this document updates Section 2.2.2 of <xref target="RFC8693"/>.
+        If credential validation rejects the <tt>subject_token</tt> or <tt>actor_token</tt>,
+        the AS returns <tt>invalid_grant</tt>, subject to the duplicate-member rule below.
+        Ordinary token exchanges retain the RFC 8693 error classification.</t>
+      <dl>
+        <dt>invalid_request</dt><dd><t>A malformed or repeated request parameter, duplicate members
+          in a request object, an unsupported requested profile or type, a forbidden
+          profile/transition combination, or a configured pre-parse size limit exceeded.</t></dd>
+        <dt>invalid_target</dt><dd><t>Unacceptable resource, unavailable target mapping, or inability to
+          meet the resource's authenticated evidence or sender-constraint requirement.</t></dd>
+        <dt>invalid_scope</dt><dd><t>Malformed, unknown, or unauthorized scope, including a request above
+          its authorized ceiling.</t></dd>
+        <dt>invalid_grant</dt><dd><t>A supplied subject or actor credential fails validation.
+          Other causes are
+          an invalid or consumed bootstrap context, an invalid predecessor, failure of disclosure
+          or preservation binding, or denial of the authenticated actor's authority to act for
+          the subject.</t></dd>
+      </dl>
+      <t>A duplicate JSON member inside a supplied subject or actor credential falls
+        under both the malformed-object and invalid-credential classifications in
+        Section 21 of <xref target="ACTOR-CHAIN-03"/>. The AS <bcp14>MUST</bcp14> reject
+        that credential. It returns <tt>invalid_request</tt> if its credential validator
+        reports the duplicate, or <tt>invalid_grant</tt> if the validator reports only
+        an invalid credential. Either response ends that request. No particular order of
+        checks is required when a request has several faults.</t>
+      <t>Use the applicable RFC 9449 proof and nonce errors at the token endpoint and
+        the applicable DPoP challenge at the resource. These errors are distinct from
+        Actor Chain grant and token-state failures.</t>
+      <t>Temporary inability to consult or durably update authoritative state required for issuance results
+        in HTTP 503 <xref target="RFC9110"/>. The AS <bcp14>MUST NOT</bcp14> report success or classify
+        uncertainty as <tt>invalid_grant</tt>. It <bcp14>SHOULD</bcp14> include <tt>Retry-After</tt>. A
+        client follows the applicable grant's retry rules. Error responses must not reveal internal replay
+        or authorization state.</t>
+      <t>A protected resource uses the applicable authentication scheme with the RFC 9728
+        <tt>resource_metadata</tt> challenge parameter to point to authenticated policy. With no token,
+        return HTTP 401 and omit an OAuth error <xref target="RFC6750"/>. For an invalid token or one
+        insufficient for the required Actor Chain assurance, return 401 with <tt>invalid_token</tt>. The
+        challenge <bcp14>SHOULD</bcp14> include <tt>resource_metadata</tt> and omit
+        <tt>error_description</tt>. Ordinary insufficient scope uses 403 with <tt>insufficient_scope</tt>.
+        If a required introspection, trusted key/status, or authenticated metadata service is temporarily
+        unavailable, return 503, <bcp14>SHOULD</bcp14> include <tt>Retry-After</tt>, and <bcp14>MUST
+        NOT</bcp14> mislabel the token invalid or lower requirements. The presenter should retry the same
+        token after the indicated delay.</t>
+    </section>
+    <section anchor="security">
+      <name>Security Considerations</name>
+      <t>Only issuers authorized for the subject, path, and resource can make a useful declaration. A
+        mistaken or malicious trusted issuer can omit, reorder, or fabricate actors. Protect issuance keys
+        and workflow records and apply current compromise and revocation policy. Neither signed token times
+        nor possession of an old key establishes that a token predated compromise. A resource needing
+        independent historical actor signatures cannot satisfy its policy with this profile.</t>
+      <t>Implementations <bcp14>MUST</bcp14> enforce configured byte limits before deep parsing,
+        cryptographic work, decompression, or external retrieval. They <bcp14>MUST</bcp14> bound chain depth,
+        decoded header size, signatures, distinct issuers, key lookups, redirects, introspection responses,
+        and network time. The <bcp14>RECOMMENDED</bcp14> starting ceilings are 10 actors,
+        32768 bytes per compact Actor Chain JWT or inline access token, and 1024 bytes per decoded
+        protected header. Lower local limits are permissible. Exceeding a limit fails processing. A valid
+        declaration cannot authorize network retrieval from an untrusted identifier. Use preconfigured or
+        authenticated endpoints, bounded per-issuer caches, and at most one Actor Chain introspection
+        request per validation attempt.</t>
+      <t>Use TLS for protocol endpoints. Enforce JWT syntax, UTF-8, and JOSE encoding rules. For preserve
+        grants reject duplicate members, malformed encodings, padded base64url, unexpected protected
+        headers, wrong types, and non-integer NumericDates before semantic acceptance. Accept additional
+        ordinary authorization claims only as allowed by the enclosing profile. Keep access-token
+        validation distinct from the closed preserve-header contract. A bearer token can be replayed by a
+        holder within its validity. Short lifetimes limit exposure. Apply <xref target="presenter"/> where
+        presenter identity matters.</t>
+    </section>
+    <section anchor="privacy">
+      <name>Privacy Considerations</name>
+      <t>A complete path exposes actor identifiers, their order, and relationships. The workflow identifier
+        links tokens across exchanges, branches, and domains that receive it. Limit its use to this
+        workflow. Issuers <bcp14>SHOULD</bcp14> use pairwise or pseudonymous subject and actor identifiers
+        where possible, while preserving the identity values within established paths. Use the least revealing stable resource
+        identifier that separates authorized targets. Avoid tenant, user, or business data in query
+        strings.</t>
+      <t>The AS is responsible for enforcing disclosure to each client, resource, introspection caller, and
+        destination AS. If a recipient may not see even one actor, no Declared Full token for that path can
+        be issued to it. Prevent disclosure through claims, errors, logs, and auxiliary encodings as well
+        as through <tt>act</tt>. Operators <bcp14>MUST</bcp14> restrict access by purpose and audience,
+        encrypt sensitive records, limit retention, and log disclosures. Discard replay records after their
+        required lifetime. Replication or caching <bcp14>MUST NOT</bcp14> expand the audience. Any overlay
+        used by agreement must preserve the complete declaration and its validation.</t>
+    </section>
+    <section anchor="iana">
+      <name>IANA Considerations</name>
+      <t>This document uses the provisional names listed below. Section 26 of
+        <xref target="ACTOR-CHAIN-03"/> contains their registration requests. For this
+        edition, those requests remain with the parent draft. Each name has the same
+        meaning in both documents. RFC 8693 already defines <tt>act</tt>.</t>
+      <t><em>Note to reviewers:</em> If this document advances first, the authors will
+        coordinate which document carries each shared registration and its reference
+        before requesting IANA action.</t>
+      <ul>
+        <li><t>The JWT claims and OAuth token introspection response members are <tt>actp</tt> and
+          <tt>acti</tt>.</t></li>
+        <li><t>The OAuth parameters are <tt>actor_chain_profile</tt> (bootstrap and token requests),
+          <tt>actor_chain_bootstrap_context</tt> (bootstrap response and token request), and
+          <tt>actor_chain_bootstrap_binding</tt> (bootstrap response).</t></li>
+        <li><t>The AS metadata members are <tt>actor_chain_bootstrap_endpoint</tt> and
+          <tt>actor_chain_capabilities</tt>. The resource metadata member
+          <tt>actor_chain_evidence_required</tt> constrains whether a Declared token is usable.</t></li>
+        <li><t>Preservation uses the OAuth URI
+          <tt>urn:ietf:params:oauth:token-type:actor-chain-preserve</tt> and media type
+          <tt>application/oauth-act-preserve+jwt</tt>. Identity Chaining specifies its own capability
+          metadata.</t></li>
+      </ul>
+    </section>
+  </middle>
+  <back>
+    <references>
+      <name>References</name>
+      <references>
+        <name>Normative References</name>
+        <reference anchor="RFC2119" target="https://www.rfc-editor.org/info/rfc2119">
+          <front>
+            <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+            <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+            <date month="March" year="1997"/>
+          </front>
+          <seriesInfo name="BCP" value="14"/>
+          <seriesInfo name="RFC" value="2119"/>
+          <seriesInfo name="DOI" value="10.17487/RFC2119"/>
+        </reference>
+        <reference anchor="RFC6749" target="https://www.rfc-editor.org/info/rfc6749">
+          <front>
+            <title>The OAuth 2.0 Authorization Framework</title>
+            <author fullname="D. Hardt" initials="D." role="editor" surname="Hardt"/>
+            <date month="October" year="2012"/>
+          </front>
+          <seriesInfo name="RFC" value="6749"/>
+          <seriesInfo name="DOI" value="10.17487/RFC6749"/>
+        </reference>
+        <reference anchor="RFC6750" target="https://www.rfc-editor.org/info/rfc6750">
+          <front>
+            <title>The OAuth 2.0 Authorization Framework: Bearer Token Usage</title>
+            <author fullname="M. Jones" initials="M." surname="Jones"/>
+            <author fullname="D. Hardt" initials="D." surname="Hardt"/>
+            <date month="October" year="2012"/>
+          </front>
+          <seriesInfo name="RFC" value="6750"/>
+          <seriesInfo name="DOI" value="10.17487/RFC6750"/>
+        </reference>
+        <reference anchor="RFC7515" target="https://www.rfc-editor.org/info/rfc7515">
+          <front>
+            <title>JSON Web Signature (JWS)</title>
+            <author fullname="M. Jones" initials="M." surname="Jones"/>
+            <author fullname="J. Bradley" initials="J." surname="Bradley"/>
+            <author fullname="N. Sakimura" initials="N." surname="Sakimura"/>
+            <date month="May" year="2015"/>
+          </front>
+          <seriesInfo name="RFC" value="7515"/>
+          <seriesInfo name="DOI" value="10.17487/RFC7515"/>
+        </reference>
+        <reference anchor="RFC7518" target="https://www.rfc-editor.org/info/rfc7518">
+          <front>
+            <title>JSON Web Algorithms (JWA)</title>
+            <author fullname="M. Jones" initials="M." surname="Jones"/>
+            <date month="May" year="2015"/>
+          </front>
+          <seriesInfo name="RFC" value="7518"/>
+          <seriesInfo name="DOI" value="10.17487/RFC7518"/>
+        </reference>
+        <reference anchor="RFC7519" target="https://www.rfc-editor.org/info/rfc7519">
+          <front>
+            <title>JSON Web Token (JWT)</title>
+            <author fullname="M. Jones" initials="M." surname="Jones"/>
+            <author fullname="J. Bradley" initials="J." surname="Bradley"/>
+            <author fullname="N. Sakimura" initials="N." surname="Sakimura"/>
+            <date month="May" year="2015"/>
+          </front>
+          <seriesInfo name="RFC" value="7519"/>
+          <seriesInfo name="DOI" value="10.17487/RFC7519"/>
+        </reference>
+        <reference anchor="RFC7523" target="https://www.rfc-editor.org/info/rfc7523">
+          <front>
+            <title>JSON Web Token (JWT) Profile for OAuth 2.0 Client Authentication and Authorization Grants</title>
+            <author fullname="M. Jones" initials="M." surname="Jones"/>
+            <author fullname="B. Campbell" initials="B." surname="Campbell"/>
+            <author fullname="C. Mortimore" initials="C." surname="Mortimore"/>
+            <date month="May" year="2015"/>
+          </front>
+          <seriesInfo name="RFC" value="7523"/>
+          <seriesInfo name="DOI" value="10.17487/RFC7523"/>
+        </reference>
+        <reference anchor="RFC7638" target="https://www.rfc-editor.org/info/rfc7638">
+          <front>
+            <title>JSON Web Key (JWK) Thumbprint</title>
+            <author fullname="M. Jones" initials="M." surname="Jones"/>
+            <author fullname="N. Sakimura" initials="N." surname="Sakimura"/>
+            <date month="September" year="2015"/>
+          </front>
+          <seriesInfo name="RFC" value="7638"/>
+          <seriesInfo name="DOI" value="10.17487/RFC7638"/>
+        </reference>
+        <reference anchor="RFC7662" target="https://www.rfc-editor.org/info/rfc7662">
+          <front>
+            <title>OAuth 2.0 Token Introspection</title>
+            <author fullname="J. Richer" initials="J." role="editor" surname="Richer"/>
+            <date month="October" year="2015"/>
+          </front>
+          <seriesInfo name="RFC" value="7662"/>
+          <seriesInfo name="DOI" value="10.17487/RFC7662"/>
+        </reference>
+        <reference anchor="RFC8174" target="https://www.rfc-editor.org/info/rfc8174">
+          <front>
+            <title>Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words</title>
+            <author fullname="B. Leiba" initials="B." surname="Leiba"/>
+            <date month="May" year="2017"/>
+          </front>
+          <seriesInfo name="BCP" value="14"/>
+          <seriesInfo name="RFC" value="8174"/>
+          <seriesInfo name="DOI" value="10.17487/RFC8174"/>
+        </reference>
+        <reference anchor="RFC8414" target="https://www.rfc-editor.org/info/rfc8414">
+          <front>
+            <title>OAuth 2.0 Authorization Server Metadata</title>
+            <author fullname="M. Jones" initials="M." surname="Jones"/>
+            <author fullname="N. Sakimura" initials="N." surname="Sakimura"/>
+            <author fullname="J. Bradley" initials="J." surname="Bradley"/>
+            <date month="June" year="2018"/>
+          </front>
+          <seriesInfo name="RFC" value="8414"/>
+          <seriesInfo name="DOI" value="10.17487/RFC8414"/>
+        </reference>
+        <reference anchor="RFC8693" target="https://www.rfc-editor.org/info/rfc8693">
+          <front>
+            <title>OAuth 2.0 Token Exchange</title>
+            <author fullname="M. Jones" initials="M." surname="Jones"/>
+            <author fullname="A. Nadalin" initials="A." surname="Nadalin"/>
+            <author fullname="B. Campbell" initials="B." role="editor" surname="Campbell"/>
+            <author fullname="J. Bradley" initials="J." surname="Bradley"/>
+            <author fullname="C. Mortimore" initials="C." surname="Mortimore"/>
+            <date month="January" year="2020"/>
+          </front>
+          <seriesInfo name="RFC" value="8693"/>
+          <seriesInfo name="DOI" value="10.17487/RFC8693"/>
+        </reference>
+        <reference anchor="RFC8707" target="https://www.rfc-editor.org/info/rfc8707">
+          <front>
+            <title>Resource Indicators for OAuth 2.0</title>
+            <author fullname="B. Campbell" initials="B." surname="Campbell"/>
+            <author fullname="J. Bradley" initials="J." surname="Bradley"/>
+            <author fullname="H. Tschofenig" initials="H." surname="Tschofenig"/>
+            <date month="February" year="2020"/>
+          </front>
+          <seriesInfo name="RFC" value="8707"/>
+          <seriesInfo name="DOI" value="10.17487/RFC8707"/>
+        </reference>
+        <reference anchor="RFC8725" target="https://www.rfc-editor.org/info/rfc8725">
+          <front>
+            <title>JSON Web Token Best Current Practices</title>
+            <author fullname="Y. Sheffer" initials="Y." surname="Sheffer"/>
+            <author fullname="D. Hardt" initials="D." surname="Hardt"/>
+            <author fullname="M. Jones" initials="M." surname="Jones"/>
+            <date month="February" year="2020"/>
+          </front>
+          <seriesInfo name="BCP" value="225"/>
+          <seriesInfo name="RFC" value="8725"/>
+          <seriesInfo name="DOI" value="10.17487/RFC8725"/>
+        </reference>
+        <reference anchor="RFC9110" target="https://www.rfc-editor.org/info/rfc9110">
+          <front>
+            <title>HTTP Semantics</title>
+            <author fullname="R. Fielding" initials="R." role="editor" surname="Fielding"/>
+            <author fullname="M. Nottingham" initials="M." role="editor" surname="Nottingham"/>
+            <author fullname="J. Reschke" initials="J." role="editor" surname="Reschke"/>
+            <date month="June" year="2022"/>
+          </front>
+          <seriesInfo name="STD" value="97"/>
+          <seriesInfo name="RFC" value="9110"/>
+          <seriesInfo name="DOI" value="10.17487/RFC9110"/>
+        </reference>
+        <reference anchor="RFC9449" target="https://www.rfc-editor.org/info/rfc9449">
+          <front>
+            <title>OAuth 2.0 Demonstrating Proof of Possession (DPoP)</title>
+            <author fullname="D. Fett" initials="D." surname="Fett"/>
+            <author fullname="B. Campbell" initials="B." surname="Campbell"/>
+            <author fullname="J. Bradley" initials="J." surname="Bradley"/>
+            <author fullname="T. Lodderstedt" initials="T." surname="Lodderstedt"/>
+            <author fullname="M. Jones" initials="M." surname="Jones"/>
+            <author fullname="D. Waite" initials="D." surname="Waite"/>
+            <date month="September" year="2023"/>
+          </front>
+          <seriesInfo name="RFC" value="9449"/>
+          <seriesInfo name="DOI" value="10.17487/RFC9449"/>
+        </reference>
+        <reference anchor="RFC9728" target="https://www.rfc-editor.org/info/rfc9728">
+          <front>
+            <title>OAuth 2.0 Protected Resource Metadata</title>
+            <author fullname="M.B. Jones" initials="M.B." surname="Jones"/>
+            <author fullname="P. Hunt" initials="P." surname="Hunt"/>
+            <author fullname="A. Parecki" initials="A." surname="Parecki"/>
+            <date month="April" year="2025"/>
+          </front>
+          <seriesInfo name="RFC" value="9728"/>
+          <seriesInfo name="DOI" value="10.17487/RFC9728"/>
+        </reference>
+        <reference anchor="RFC9864" target="https://www.rfc-editor.org/info/rfc9864">
+          <front>
+            <title>Fully-Specified Algorithms for JSON Object Signing and Encryption (JOSE) and CBOR Object Signing and Encryption (COSE)</title>
+            <author fullname="M.B. Jones" initials="M.B." surname="Jones"/>
+            <author fullname="O. Steele" initials="O." surname="Steele"/>
+            <date month="October" year="2025"/>
+          </front>
+          <seriesInfo name="RFC" value="9864"/>
+          <seriesInfo name="DOI" value="10.17487/RFC9864"/>
+        </reference>
+        <reference anchor="RFC10070" target="https://www.rfc-editor.org/info/rfc10070">
+          <front>
+            <title>Updates to OAuth 2.0 JSON Web Token (JWT) Client Authentication and Assertion-Based Authorization Grants</title>
+            <author initials="M. B." surname="Jones" fullname="Michael B. Jones"/>
+            <author initials="B." surname="Campbell" fullname="Brian Campbell"/>
+            <author initials="C." surname="Mortimore" fullname="Chuck Mortimore"/>
+            <author initials="F." surname="Skokan" fullname="Filip Skokan"/>
+            <date month="November" year="2026"/>
+          </front>
+          <seriesInfo name="RFC" value="10070"/>
+          <seriesInfo name="DOI" value="10.17487/RFC10070"/>
+        </reference>
+        <reference anchor="I-D.ietf-oauth-identity-chaining" target="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-chaining-17">
+          <front>
+            <title>OAuth Identity and Authorization Chaining Across Domains</title>
+            <author fullname="Arndt Schwenkschuster" initials="A." surname="Schwenkschuster"/>
+            <author fullname="Pieter Kasselman" initials="P." surname="Kasselman"/>
+            <author fullname="Kelley Burgin" initials="K." surname="Burgin"/>
+            <author fullname="Michael J. Jenkins" initials="M. J." surname="Jenkins"/>
+            <author fullname="Brian Campbell" initials="B." surname="Campbell"/>
+            <author fullname="Aaron Parecki" initials="A." surname="Parecki"/>
+            <date day="19" month="July" year="2026"/>
+          </front>
+          <seriesInfo name="Internet-Draft" value="draft-ietf-oauth-identity-chaining-17"/>
+          <refcontent>Work in Progress</refcontent>
+        </reference>
+        <reference anchor="RFC9068" target="https://www.rfc-editor.org/info/rfc9068">
+          <front>
+            <title>JSON Web Token (JWT) Profile for OAuth 2.0 Access Tokens</title>
+            <author initials="V." surname="Bertocci" fullname="Vittorio Bertocci"/>
+            <date year="2021" month="October"/>
+          </front>
+          <seriesInfo name="RFC" value="9068"/>
+          <seriesInfo name="DOI" value="10.17487/RFC9068"/>
+        </reference>
+      </references>
+      <references>
+        <name>Informative References</name>
+        <reference anchor="ACTOR-CHAIN-03" target="https://www.ietf.org/archive/id/draft-mw-oauth-actor-chain-03.html">
+          <front>
+            <title>OAuth Actor Chain: Protocol and Interoperability</title>
+            <author initials="A." surname="Prasad" fullname="A Prasad"/>
+            <author initials="R." surname="Krishnan" fullname="Ram Krishnan"/>
+            <author initials="D." surname="Lopez" fullname="Diego R. Lopez"/>
+            <author initials="S." surname="Addepalli" fullname="Srinivasa Addepalli"/>
+            <author initials="S." surname="Krishnan" fullname="Suresh Krishnan"/>
+            <date year="2026" month="November" day="1"/>
+          </front>
+          <seriesInfo name="Internet-Draft" value="draft-mw-oauth-actor-chain-03"/>
+          <refcontent>Work in Progress</refcontent>
+        </reference>
+        <reference anchor="ACTOR-CHAIN-OVERVIEW" target="https://www.ietf.org/archive/id/draft-mw-oauth-actor-chain-overview-01.html">
+          <front>
+            <title>OAuth Actor Chain: Overview and Design</title>
+            <author initials="A." surname="Prasad" fullname="A Prasad"/>
+            <author initials="R." surname="Krishnan" fullname="Ram Krishnan"/>
+            <author initials="D." surname="Lopez" fullname="Diego R. Lopez"/>
+            <author initials="S." surname="Addepalli" fullname="Srinivasa Addepalli"/>
+            <author initials="S." surname="Krishnan" fullname="Suresh Krishnan"/>
+            <date year="2026" month="November" day="1"/>
+          </front>
+          <seriesInfo name="Internet-Draft" value="draft-mw-oauth-actor-chain-overview-01"/>
+          <refcontent>Work in Progress</refcontent>
+        </reference>
+        <reference anchor="SPICE-ACTOR-CHAIN-00" target="https://datatracker.ietf.org/doc/draft-mw-spice-actor-chain/00/">
+          <front>
+            <title>Cryptographically Verifiable Actor Chain for OAuth 2.0 Token Exchange</title>
+            <author fullname="A Prasad" initials="A." surname="Prasad"/>
+            <author fullname="Ram Krishnan" initials="R." surname="Krishnan"/>
+            <author fullname="Diego R. Lopez" initials="D." surname="Lopez"/>
+            <author fullname="Srinivasa Addepalli" initials="S." surname="Addepalli"/>
+            <date year="2026" month="February" day="25"/>
+          </front>
+          <seriesInfo name="Internet-Draft" value="draft-mw-spice-actor-chain-00"/>
+          <refcontent>Work in Progress</refcontent>
+        </reference>
+      </references>
+    </references>
+  </back>
+</rfc>

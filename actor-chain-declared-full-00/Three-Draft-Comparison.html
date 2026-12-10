@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-oBCPj0kLyHmMMsyrR1mIexwjsXhsYwnhzCelh7D00Oo='; base-uri 'none'; form-action 'none'">
+  <title>Three OAuth drafts and the A → B → C token exchange</title>
+  <style>
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --panel: #f1f5f5;
+  --ink: #17282c;
+  --soft: #40565d;
+  --line: #abb9ba;
+  --link: #174f70;
+  --shared: #115440;
+  --shared-bg: #eaf5ee;
+  --shared-head: #d3ecdd;
+  --shared-edge: #36755a;
+  --diff: #704607;
+  --diff-bg: #fff8e9;
+  --diff-head: #f7e6c1;
+  --diff-edge: #88601d;
+  --focus: #09588a;
+  --serif: "STIX Two Text", Georgia, "Times New Roman", serif;
+  --sans: "Segoe UI", Inter, Arial, sans-serif;
+  --mono: "IBM Plex Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); scroll-padding-block-start: .8rem; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.52 var(--sans); }
+main { width: min(calc(100% - 3.5rem), 72rem); margin-inline: auto; padding: 1.7rem 0 3rem; }
+h1, h2, h3, p, figure, ol, dl, dd { margin: 0; }
+h1, h2 { font-family: var(--serif); font-weight: 500; text-wrap: balance; }
+h1 { max-width: 34ch; font-size: clamp(2.5rem, 4.15vw, 3.85rem); line-height: 1.035; letter-spacing: -.04em; }
+h2 { font-size: clamp(1.7rem, 2.8vw, 2.3rem); line-height: 1.12; letter-spacing: -.025em; }
+h3 { font-size: 1rem; line-height: 1.38; }
+a { color: var(--link); text-decoration-thickness: .075em; text-underline-offset: .18em; }
+a:hover { text-decoration-thickness: .15em; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 2px; }
+.skip { position: absolute; left: 1rem; top: .25rem; z-index: 5; padding: .5rem .8rem; background: var(--panel); transform: translateY(-175%); }
+.skip:focus { transform: none; }
+code, .ident { overflow-wrap: anywhere; font: .94em var(--mono); }
+.keep { white-space: nowrap; }
+header { border-top: 2px solid var(--line); padding-top: .65rem; }
+.overline { margin-bottom: .75rem; color: var(--soft); font-size: .8rem; font-weight: 650; letter-spacing: .045em; }
+.overline span { margin-inline: .22rem; }
+.lead { margin-top: .75rem; max-width: 92ch; font-size: 1.12rem; line-height: 1.5; }
+header .record, header .family-note { max-width: 112ch; }
+nav { display: flex; flex-wrap: wrap; gap: 0 1.25rem; border-block: 1px solid var(--line); margin-top: 1rem; padding-block: .08rem; }
+nav a { display: inline-flex; min-height: 2.45rem; align-items: center; font-size: .9rem; }
+.overview { margin-top: 1.05rem; }
+.shared-flow { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem 1rem; border-inline-start: 3px solid var(--shared-edge); padding: .45rem .65rem; margin: 0 0 .65rem; background: var(--shared-bg); color: var(--shared); font-size: .93rem; }
+.shared-flow ol { display: flex; flex-wrap: wrap; gap: .18rem .75rem; list-style: none; padding: 0; }
+.shared-flow li + li::before { content: "→"; margin-right: .65rem; color: var(--shared); }
+.score { font: 700 1.32em/1.05 var(--mono); }
+.assume { margin-bottom: .7rem; max-width: 110ch; color: var(--soft); font-size: .91rem; }
+.assume strong, .notation strong, .lineage strong { color: var(--ink); }
+.matrix { width: 100%; border-collapse: collapse; text-align: start; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.matrix .col-draft { width: 22%; }
+.matrix .col-path { width: 18%; }
+.matrix .col-request { width: 21%; }
+.matrix .col-evidence { width: 39%; }
+.matrix th, .matrix td { vertical-align: top; }
+.matrix th.varies { background: var(--diff-head); color: var(--diff); }
+.matrix .band th.varies { border-top: 3px dashed var(--diff-edge); }
+.matrix td.varies { background: var(--diff-bg); }
+.matrix td.varies .cell-label { color: var(--diff); }
+.matrix .refs { display: block; margin-top: .2rem; }
+.matrix th, .matrix td { overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
+.matrix thead th { padding: .43rem .52rem; background: var(--panel); color: var(--ink); font-size: .83rem; font-weight: 600; text-align: start; line-height: 1.3; }
+.matrix thead .band th { padding-block: .6rem; border-top: 2px solid var(--line); }
+.matrix th.same { background: var(--shared-head); color: var(--shared); }
+.matrix .band th.same { border-top: 3px solid var(--shared-edge); }
+.key { display: inline-flex; align-items: center; gap: .38rem; font-weight: 700; }
+.key::before { content: ""; width: .55rem; height: .55rem; display: inline-block; flex: none; }
+.same-key { color: var(--shared); }
+.same-key::before { border-radius: 50%; background: var(--shared); }
+.diff-key { color: var(--diff); }
+.diff-key::before { border: 1.5px solid var(--diff); transform: rotate(45deg); }
+.measure { display: inline-block; margin-inline-start: .42rem; font-weight: 500; }
+.matrix tbody th, .matrix tbody td { padding: .73rem .52rem; }
+.matrix tbody th { font-size: 1rem; line-height: 1.3; text-align: start; }
+.matrix tbody th small { display: block; white-space: nowrap; padding-top: .26rem; font-size: .77rem; font-weight: 400; color: var(--soft); }
+.matrix tbody td { color: var(--ink); font-size: .93rem; line-height: 1.43; }
+.matrix td.same { color: var(--shared); background: var(--shared-bg); }
+.sequence { white-space: nowrap; font: 650 clamp(.88rem,1.35vw,1.1rem)/1.35 var(--mono); }
+.cell-label, .mobile-key { display: none; }
+.identity { display: inline-grid; place-items: center; min-width: 1.65em; min-height: 1.65em; border: 1px solid var(--shared-edge); border-radius: 50%; }
+.arrow { font-size: .9em; }
+.record { margin-top: .65rem; color: var(--soft); font-size: .91rem; }
+.record strong { color: var(--ink); }
+.compact-diff { margin: 1.45rem 0 1.15rem; padding-top: .65rem; border-top: 2px dashed var(--diff-edge); }
+.compact-diff h2 { font-size: clamp(1.15rem,1.8vw,1.52rem); }
+.compact-diff h2 .key { font-weight: 500; }
+.compact-diff p strong { color: var(--diff); }
+.technical { --frame-edge: #74858c; margin: 1.55rem 0 0; border: 1px solid var(--frame-edge); border-radius: .45rem; background: var(--bg); }
+.technical > summary { cursor: pointer; padding: .8rem clamp(.65rem, 2vw, 1.25rem); border-radius: .4rem; background: var(--panel); font-weight: 650; line-height: 1.45; }
+.technical[open] > summary { border-radius: .4rem .4rem 0 0; border-bottom: 1px solid var(--frame-edge); }
+@media screen {
+  .technical > section { padding-inline: clamp(.5rem, 2vw, 1.25rem); }
+  .technical > section:last-child { padding-bottom: 1.1rem; }
+}
+.walkthroughs { padding-top: 1.35rem; }
+.legend { display: flex; flex-wrap: wrap; gap: .25rem 1.1rem; margin-bottom: .3rem; }
+.legend div { display: inline-flex; gap: .35rem; align-items: baseline; }
+.legend dt { font: 650 .93rem var(--mono); }
+.legend dd, .notation, .lineage, .edition { color: var(--soft); font-size: .89rem; }
+.notation { max-width: 105ch; }
+article, .discussion { padding-top: 1.8rem; scroll-margin-block-start: .5rem; }
+.edition { display: flex; gap: .12rem .75rem; flex-wrap: wrap; align-items: baseline; margin-top: .45rem; }
+.edition .ident { font-size: .96em; }
+.edition .status { padding-inline-start: .75rem; border-inline-start: 1px solid var(--line); }
+.lineage { margin-top: .35rem; max-width: 110ch; }
+.flow { margin-top: .85rem; border-block: 1px solid var(--line); }
+.flow-grid { display: grid; grid-template-columns: minmax(16.1rem, .77fr) minmax(0, 2fr); }
+.map { display: flex; justify-content: center; align-items: center; padding: .6rem .7rem; background: var(--panel); }
+svg { display: block; width: 100%; max-width: 22.2rem; height: auto; }
+svg text { font-family: var(--sans); fill: var(--ink); }
+svg .stage { font: 650 13px var(--sans); letter-spacing: 1.05px; fill: var(--soft); }
+svg .node { stroke-width: 1.7; }
+svg .node.same { fill: var(--shared-bg); stroke: var(--shared-edge); }
+svg .node.varies { fill: var(--diff-bg); stroke: var(--diff-edge); stroke-dasharray: 5 3; }
+svg .actor { font: 650 18px var(--mono); }
+svg .actor.same { fill: var(--shared); }
+svg .actor.varies, svg .detail { fill: var(--diff); }
+svg .verb { font-size: 13.5px; fill: var(--soft); }
+svg .detail { font-size: 14.6px; }
+svg .rule { stroke: var(--line); stroke-width: 1; }
+svg .shaft { fill: none; stroke: var(--soft); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.steps { list-style: none; padding: .2rem 0 .2rem 1.2rem; counter-reset: stage; align-self: center; }
+.steps li { position: relative; padding: .58rem 0 .58rem 1.65rem; counter-increment: stage; }
+.steps li::before { content: counter(stage); position: absolute; left: 0; top: .55rem; color: var(--soft); font: 650 .88rem/1.56 var(--mono); }
+.steps li + li { border-top: 1px solid var(--line); }
+.steps p { line-height: 1.49; }
+.refs { display: inline; color: var(--soft); font-size: .83rem; }
+.refs a { white-space: nowrap; }
+figcaption { padding: .6rem 0; color: var(--soft); font-size: .9rem; }
+figcaption strong { margin-right: .4rem; color: var(--ink); }
+.discussion > p { margin-top: .65rem; max-width: 98ch; }
+.negative-cases { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1.25rem; margin-top: .8rem; }
+.negative-cases > div { border-top: 2px dashed var(--diff-edge); padding-top: .65rem; }
+.negative-cases h3 { color: var(--diff); }
+.negative-cases p { margin-top: .42rem; font-size: .94rem; }
+.negative-cases .response { border-top: 1px solid var(--line); padding-top: .42rem; }
+@media screen and (max-width: 58rem) {
+  main { width: min(calc(100% - 2.25rem), 48rem); }
+  .matrix, .matrix tbody { display: block; }
+  .matrix colgroup { display: none; }
+  .matrix thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .matrix tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); border: 1px solid var(--line); }
+  .matrix tbody tr + tr { margin-top: .6rem; }
+  .matrix tbody th, .matrix tbody td { display: block; padding: .5rem .65rem; }
+  .matrix tbody th { background: var(--panel); }
+  .matrix td.varies { border-top: 1px dashed var(--diff-edge); }
+  .matrix tbody th small { padding-top: .15rem; }
+  .matrix td.same { border-top: 2px solid var(--shared-edge); }
+  .mobile-key { display: flex; flex-wrap: wrap; gap: .4rem 1.3rem; margin-block: .4rem .55rem; font-size: .86rem; }
+  .cell-label { display: block; margin-bottom: .12rem; color: var(--shared); font: 600 .8rem/1.35 var(--sans); }
+  .sequence { font-size: .98rem; }
+  .identity { min-width: 1.4em; min-height: 1.4em; }
+  .negative-cases { gap: .85rem; }
+}
+@media screen and (max-width: 44rem) {
+  main { width: min(calc(100% - 2rem),36rem); padding-top: 1.1rem; }
+  .flow-grid, .negative-cases { grid-template-columns: 1fr; }
+  .shared-flow { display: block; }
+  .shared-flow ol { display: block; margin-top: .12rem; }
+  .shared-flow li { display: inline; }
+  .shared-flow li + li::before { margin-inline: .28rem; }
+  nav { column-gap: 1rem; }
+  .steps { padding: .25rem 0; }
+  .edition .ident { flex-basis: 100%; }
+  .steps li { padding-block: .65rem; }
+  .negative-cases { gap: .8rem; }
+  .negative-cases .response { border: 0; padding-top: 0; }
+}
+@media screen and (max-width: 40rem) {
+  .matrix tbody tr { grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr); }
+  .matrix td.varies { grid-column: 1/-1; }
+}
+@page { margin: 12mm; }
+@media print {
+  :root {
+    color-scheme: light; --bg: white; --panel: #f2f4f4; --ink: #172327; --soft: #374b50; --line: #94a2a5; --link: #203d4b;
+    --shared: #135848; --shared-bg: #f2f8f5; --shared-head: #e2f0e9; --shared-edge: #447f6f;
+    --diff: #734709; --diff-bg: #fbf7ef; --diff-head: #f5ead5; --diff-edge: #94713c;
+  }
+  main { width: auto; margin: 0; padding: 0; }
+  body { font-size: 10pt; line-height: 1.36; }
+  nav, .skip { display: none; }
+  header { padding-top: 3pt; }
+  h1 { font-size: 24pt; max-width: none; }
+  h2 { font-size: 17pt; }
+  h3 { font-size: 10.25pt; }
+  .overline, .edition, .refs, .legend dd, .notation, .lineage, .assume { font-size: 8.4pt; }
+  .overline { margin-bottom: 4pt; }
+  .shared-flow { padding: 3pt 4pt; margin-bottom: 4pt; font-size: 8.6pt; }
+  .lead { font-size: 10.5pt; }
+  .overview, .walkthroughs { padding: 0; margin-top: 7pt; }
+  .assume { margin-bottom: 4pt; }
+  .matrix { font-size: 9pt; }
+  .matrix thead th, .matrix tbody th small, .matrix .refs { font-size: 8pt; }
+  .matrix tbody th, .matrix tbody td { padding: 4pt 3pt; font-size: 8.8pt; }
+  .matrix thead th, .matrix thead .band th { padding: 3pt; }
+  .sequence { font-size: 8.7pt; }
+  .measure { margin-left: .18rem; }
+  .matrix, .map, .key::before { print-color-adjust: exact; }
+  article, .discussion { padding-top: 9pt; }
+  article, .overview, .discussion, tr { break-inside: avoid; }
+  .legend { margin: 0 0 1.5pt; gap: 2pt 8pt; }
+  .legend dt { font-size: 8.6pt; }
+  .edition, .lineage { margin-top: 2pt; }
+  .flow { margin-top: 4pt; }
+  .flow-grid { grid-template-columns: 30% minmax(0,1fr); }
+  .map { padding: 3pt; }
+  .steps { padding: 0 0 0 7pt; }
+  .steps li { padding: 3.4pt 0 3.4pt 11pt; }
+  .steps li::before { top: 3.4pt; font-size: 8.3pt; }
+  .steps p { line-height: 1.3; }
+  figcaption { padding: 3pt 0; font-size: 8.4pt; }
+  .negative-cases { gap: 8pt; margin-top: 4pt; }
+  .negative-cases p { margin-top: 3pt; font-size: 9pt; }
+  .record { margin-top: 3pt; font-size: 8.5pt; }
+  .compact-diff { margin: 7pt 0 5pt; padding-top: 4pt; }
+  .technical { margin: 4pt 0 0; padding: 0 5pt 4pt; border: .65pt solid var(--frame-edge); border-radius: 0; break-inside: auto; }
+  .technical > summary { display: none; }
+  .technical::details-content { display: block; content-visibility: visible; }
+  .identity { min-width: 1.45em; min-height: 1.45em; }
+}
+@media (forced-colors: active) {
+  .technical, .technical[open] > summary { border-color: CanvasText; }
+  .same-key::before { background: CanvasText; }
+  .diff-key::before, .matrix th, .matrix td, .negative-cases > div { border-color: CanvasText; }
+  svg .node.same, svg .node.varies { fill: Canvas; stroke: CanvasText; }
+  svg text, svg .actor.same, svg .actor.varies, svg .detail, svg .stage, svg .verb { fill: CanvasText; }
+  svg .shaft, svg .rule { stroke: CanvasText; }
+}
+
+
+.overview > h2, .reading-section > h2 { font-size: clamp(1.45rem,2.25vw,1.85rem); margin-bottom: .5rem; }
+.brief-reading { max-width: 105ch; }
+.brief-reading .refs a { white-space: normal; }
+.brief-reading > p { margin: .55rem 0 0; }
+.family-note { margin-top: .65rem; max-width: 104ch; color: var(--soft); font-size: .93rem; }
+.family-note strong { color: var(--ink); }
+.print-intro { display: none; }
+.outcome-band { margin: .65rem 0 .5rem; background: var(--shared-bg); border-top: 3px solid var(--shared-edge); color: var(--shared); }
+.outcome-title { padding: .55rem .8rem .25rem; font-size: .94rem; }
+.outcome-title .key { margin-inline-end: .55rem; }
+.outcome-grid { display: grid; grid-template-columns: .7fr 1fr 1.2fr 1.6fr; }
+.outcome-grid div { padding: .35rem .8rem .55rem; }
+.outcome-grid div + div { border-inline-start: 1px solid var(--line); }
+.outcome-grid dt { color: var(--soft); font-size: .85rem; }
+.outcome-grid dd { color: var(--shared); font: 650 1.11rem/1.45 var(--mono); white-space: nowrap; }
+.overview-tools { display: flex; justify-content: flex-start; flex-wrap: wrap; gap: .38rem .55rem; margin: .5rem 0 .65rem; }
+@media screen and (max-width: 44rem) {
+  .outcome-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .outcome-grid div:nth-child(3) { border-inline-start: 0; }
+  .outcome-grid div:nth-child(n+3) { border-top: 1px solid var(--line); }
+}
+@media print {
+  .outcome-band { margin: 4pt 0; print-color-adjust: exact; }
+  .outcome-title, .outcome-grid div { padding: 2pt 5pt; }
+  .outcome-grid dt { font-size: 8pt; }
+  .outcome-grid dd { font-size: 10pt; }
+}
+[data-highlight] { display: inline-flex; gap: .65rem; align-items: center; justify-content: space-between; min-height: 2.65rem; padding: .35rem .7rem; border: 1px solid var(--shared-edge); border-radius: .3rem; color: var(--shared); background: var(--panel); font: 600 .9rem/1.3 var(--sans); cursor: pointer; }
+[data-highlight][hidden] { display: none; }
+.diff-toggle { color: var(--diff); border: 1px dashed var(--diff-edge); }
+.diff-toggle[aria-pressed="true"] { background: var(--diff-head); }
+.common-toggle[aria-pressed="true"] { background: var(--shared-head); }
+.toggle-state { display: inline-block; min-width: 2.2rem; border-inline-start: 1px solid var(--line); padding-inline-start: .55rem; font-weight: 500; text-align: center; }
+.highlight-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; margin: .4rem 0 .8rem; }
+.highlight-row p { max-width: 72ch; font-size: .88rem; color: var(--soft); }
+.crypto-note { margin: .65rem 0; max-width: 106ch; padding-inline-start: .75rem; border-inline-start: 2px solid var(--shared-edge); }
+.common-op, .diff-op { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.show-common .common-op, .show-common .matrix .sequence { color: var(--shared); background: var(--shared-head); text-decoration: underline solid currentColor; text-decoration-thickness: 2px; text-underline-offset: .14em; }
+.show-common svg .stage { fill: var(--shared); font-weight: 700; text-decoration: underline; }
+.show-common svg .node.same { stroke-width: 3; }
+.show-differences .diff-op { color: var(--diff); background: var(--diff-head); text-decoration: underline dashed currentColor; text-decoration-thickness: 2px; text-underline-offset: .19em; }
+.show-differences svg .detail, .show-differences svg .actor.varies { fill: var(--diff); text-decoration: underline dashed; font-weight: 700; }
+.show-differences svg .node.varies { fill: var(--diff-head); stroke-width: 3; }
+.order-note { font-size: .88rem; color: var(--soft); }
+.compact-diff p.order-note strong { color: inherit; }
+.matrix sup a { display: inline-block; padding-inline: .2em; font-weight: 700; }
+.reading-section { margin: 1.35rem 0 0; padding-top: .9rem; border-top: 1px solid var(--line); }
+.reading-section > p { max-width: 105ch; margin-top: .55rem; }
+.year { font: 550 .88rem var(--sans); color: var(--soft); letter-spacing: normal; white-space: nowrap; }
+.timeline { margin: .65rem 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .65rem 1.4rem; }
+.timeline li { border-top: 1px solid var(--line); padding: .4rem 0; font-size: .92rem; }
+.timeline li b { display: block; margin-bottom: .2rem; color: var(--ink); }
+.timeline li span { color: var(--soft); }
+.manuscript-source { color: var(--soft); font-size: .86rem; overflow-wrap: anywhere; }
+.design-note, .recommendation > p { border-inline-start: 3px solid var(--shared-edge); padding-left: .8rem; }
+@media screen and (max-width: 48rem) {
+  .timeline { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .overview-tools { justify-content: flex-start; }
+}
+@media screen and (max-width: 30rem) { .timeline { grid-template-columns: 1fr; gap: .15rem; } }
+@media print {
+  .overview-tools, .highlight-row { display: none; }
+  .print-intro { display: block; margin-bottom: 2pt; }
+  .print-intro h2 { font-size: 13pt; }
+  .print-intro p { font-size: 8.6pt; }
+  .reading-section { break-inside: avoid; margin: 6pt 0 0; padding-top: 5pt; }
+  .reading-section > h2, .overview > h2, .compact-diff h2 { font-size: 13pt; margin-bottom: 2pt; }
+  .reading-section > p, .brief-reading > p, .crypto-note, .family-note { font-size: 9pt; margin-top: 3pt; }
+  .timeline { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 2pt 7pt; margin: 3pt 0; }
+  .timeline li { font-size: 8.6pt; padding: 2pt 0; }
+  .timeline li b { margin: 0; }
+  .order-note, .manuscript-source, .year { font-size: 8.3pt; }
+  .common-op, .show-common .common-op { background: transparent; color: var(--shared); text-decoration: underline; text-decoration-style: double; text-decoration-thickness: .5pt; text-underline-offset: .13em; }
+  .diff-op, .show-differences .diff-op { background: transparent; color: var(--diff); text-decoration: underline dashed; text-decoration-thickness: .5pt; text-underline-offset: .16em; }
+  .walkthroughs { break-before: auto; }
+  .recommendation { break-inside: avoid; }
+}
+@media (forced-colors: active) {
+  [data-highlight] { color: ButtonText; border-color: ButtonText; }
+  .show-differences .diff-op { color: CanvasText; text-decoration-color: CanvasText; }
+  .show-differences svg .detail, .show-differences svg .actor.varies { fill: CanvasText; }
+  [data-highlight][aria-pressed="true"] { border: 2px solid Highlight; }
+  .diff-toggle[aria-pressed="true"] { border-style: dashed; }
+  .show-common .common-op, .show-common .matrix .sequence { color: CanvasText; text-decoration-color: CanvasText; }
+  .show-common svg .stage { fill: CanvasText; }
+}
+  </style>
+</head>
+<body>
+<a class="skip" href="#comparison">Skip to the comparison</a>
+<main>
+  <header>
+    <p class="overline">OAuth delegation drafts <span>·</span> 9 December 2026</p>
+    <h1>Substantial overlap on the <span class="keep">A → B → C</span> exchange</h1>
+    <p class="lead"><strong>All three drafts extend OAuth Token Exchange (RFC 8693) to produce substantially the same result for this case.</strong> User U calls A, and A calls B on U’s behalf. The incoming token records A → B. The authorization server (AS) authorizes C to act for U at resource D. D wants to know whether the issuer included every actor it accepted for this token. <span class="refs"><a href="https://www.rfc-editor.org/rfc/rfc8693.html#section-2.1" rel="external noreferrer">RFC 8693 §§2.1–2.2.1</a>, <a href="https://www.rfc-editor.org/rfc/rfc8693.html#section-4.1" rel="external noreferrer">§4.1</a></span></p>
+    <p class="record">The Actor Chain authors invited comparison in May and described the shared JWT exchange in November. Karl McGuinness also identified overlap in May. His November acknowledgment concerned Actor Profile and Actor Chain - Declared Full in the parent draft. Liu et al.’s example likewise preserves A → B when B delegates to C. <span class="refs"><a href="https://mailarchive.ietf.org/arch/msg/oauth/6VQNYKti4ZzKGDpDJlPhxsp9Qr8/" rel="external noreferrer">1 May</a> · <a href="https://mailarchive.ietf.org/arch/msg/oauth/i6I8cXl_qJdpbzuG6uCAD2F10L8/" rel="external noreferrer">May comparison invitation</a> · <a href="https://mailarchive.ietf.org/arch/msg/oauth/m_2hHS8OfrXxj1ISfKphVkAZyTo/" rel="external noreferrer">Actor Chain authors, 20 November</a> · <a href="https://mailarchive.ietf.org/arch/msg/oauth/P_ZgI52CXxVK5vh8-VQ7jh7XKOI/" rel="external noreferrer">McGuinness, 27 November</a> · <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-7.3" rel="external noreferrer">Delegation Chain §7.3</a></span></p>
+    <nav aria-label="Contents"><a href="#brief">Short comparison</a><a href="#proposal">Recommendation</a><a href="#together">Working together</a><a href="#shared">Exchange rules</a><a href="#chronology">Draft chronology</a><a href="#disclosure">Selective disclosure</a><a href="#walkthroughs">Technical walkthroughs</a></nav>
+  </header>
+  <section class="overview" id="comparison" tabindex="-1" aria-labelledby="case-title">
+    <h2 id="case-title">Where the three drafts agree</h2>
+    <div class="outcome-band">
+      <p class="outcome-title"><span class="key same-key">Shared</span> <strong>4/4 selected outcomes (100%)</strong> in the illustrated exchange</p>
+      <dl class="outcome-grid"><div><dt>Subject</dt><dd>U</dd></div><div><dt>Prior actors, in order</dt><dd>A → B</dd></div><div><dt>Authorized current actor</dt><dd>C</dd></div><div><dt>Complete accepted path at D</dt><dd>A → B → C</dd></div></dl>
+    </div>
+    <p class="assume" id="conditions"><strong>Assumptions.</strong> The issuer can establish that A → B is complete for this branch, and D trusts the issuer for this history. The issuer and D accept three actors, all three reach D unfiltered, and D can confirm that the originating grant is still valid. The records join at B as illustrated in Delegation Chain <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-7.3" rel="external noreferrer">§7.3</a>. Applied literally, its <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-9.5" rel="external noreferrer">§9.5</a> index rule rejects that example.</p>
+    <div class="shared-flow"><strong>Shared issuer processing</strong><ol role="list"><li><span class="common-op" data-fact="input">Validate the incoming token</span></li><li><span class="common-op" data-fact="authorize">Authorize C for U</span></li><li><span class="common-op" data-fact="issue">Sign the new token for D</span></li></ol></div>
+    <div class="overview-tools"><button class="common-toggle" data-highlight="common" type="button" aria-pressed="false" aria-controls="comparison walkthroughs negative" hidden>Highlight shared steps <span class="toggle-state" aria-hidden="true">Off</span></button>
+      <button class="diff-toggle" data-highlight="differences" type="button" aria-pressed="false" aria-controls="comparison shared walkthroughs negative" hidden>Highlight differences <span class="toggle-state" aria-hidden="true">Off</span></button></div>
+    <div id="brief" role="region" aria-label="Short comparison of the three drafts" tabindex="-1">
+    <table class="matrix" role="table" aria-label="Accepted path, requester and completeness evidence in each draft" aria-describedby="conditions">
+      <colgroup><col class="col-draft"><col class="col-path"><col class="col-request"><col class="col-evidence"></colgroup>
+      <thead role="rowgroup">
+        <tr role="row" class="band"><th scope="col" role="columnheader" id="h-draft">Draft</th><th scope="col" role="columnheader" id="h-path" class="same"><span class="key same-key">Shared</span><br>Path for U</th><th scope="col" role="columnheader" id="h-request" class="varies"><span class="key diff-key">Difference</span><br>Handoff</th><th scope="col" role="columnheader" id="h-evidence" class="varies"><span class="key diff-key">Difference</span><br>D’s evidence</th></tr>
+      </thead>
+      <tbody role="rowgroup">
+        <tr role="row">
+          <th role="rowheader" scope="row" id="r-declared"><a href="#declared">Actor Chain - Declared Full</a><small>-00 (2026-12-09)</small></th>
+          <td role="cell" class="same" headers="r-declared h-path"><span class="cell-label" aria-hidden="true">Path</span><span class="sequence"><span class="identity">A</span> <span class="arrow">→</span> <span class="identity">B</span> <span class="arrow">→</span> <span class="identity">C</span></span></td>
+          <td role="cell" class="varies" headers="r-declared h-request"><span class="cell-label" aria-hidden="true">Handoff</span><span class="diff-op">C requests. AS nests B(A) under C.</span></td>
+          <td role="cell" class="varies" headers="r-declared h-evidence"><span class="cell-label" aria-hidden="true">Evidence</span><span class="diff-op">Issuer signs history and <code>actp=declared-full</code>.</span> <span class="refs">Standalone §§2.2–2.3, 8, 9.2</span></td>
+        </tr>
+        <tr role="row">
+          <th role="rowheader" scope="row" id="r-profile"><a href="#profile">Actor Profile</a><small>-02 (2026-11-26)</small></th>
+          <td role="cell" class="same" headers="r-profile h-path"><span class="cell-label" aria-hidden="true">Path</span><span class="sequence"><span class="identity">A</span> <span class="arrow">→</span> <span class="identity">B</span> <span class="arrow">→</span> <span class="identity">C</span></span></td>
+          <td role="cell" class="varies" headers="r-profile h-request"><span class="cell-label" aria-hidden="true">Handoff</span><span class="diff-op">C requests with <code>actor_token</code>, becoming outermost.</span></td>
+          <td role="cell" class="varies" headers="r-profile h-evidence"><span class="cell-label" aria-hidden="true">Evidence</span><span class="diff-op">Trusted issuers preserve history or reject. Omissions are marked. Filtered introspection returns <code>chain_complete:false</code>.</span> <span class="refs"><a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-5.2.1" rel="external noreferrer">§5.2.1</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-3.6.2" rel="external noreferrer">§§3.6.2–3.6.3</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-8.3" rel="external noreferrer">§8.3</a></span></td>
+        </tr>
+        <tr role="row">
+          <th role="rowheader" scope="row" id="r-liu"><a href="#liu">Delegation Chain</a><small>-00 (2026-06-06)</small></th>
+          <td role="cell" class="same" headers="r-liu h-path"><span class="cell-label" aria-hidden="true">Path</span><span class="sequence"><span class="identity">A</span> <span class="arrow">→</span> <span class="identity">B</span> <span class="arrow">→</span> <span class="identity">C</span></span> <sup><a href="#liu-order" aria-label="Condition for the Delegation Chain record order">*</a></sup></td>
+          <td role="cell" class="varies" headers="r-liu h-request"><span class="cell-label" aria-hidden="true">Handoff</span><span class="diff-op">B requests. AS prepends B→C. C presents.</span></td>
+          <td role="cell" class="varies" headers="r-liu h-evidence"><span class="cell-label" aria-hidden="true">Evidence</span><span class="diff-op">Signed JWT, AS-signed handoffs, continuity, valid U→A root grant.</span> <span class="refs"><a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-5.2" rel="external noreferrer">§5.2</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-7.3" rel="external noreferrer">§7.3</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-9.1" rel="external noreferrer">§§9.1–9.5</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-10.3" rel="external noreferrer">§10.3</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-10.8" rel="external noreferrer">§10.8</a></span></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="brief-reading">
+      <p>Actor Profile’s closest match is Actor Chain - Declared Full. Filtering or marked omission can resemble <code>declared-subset</code> or <code>declared-actor-only</code> without selecting either. <code>verified-full</code>, <code>verified-subset</code> and <code>verified-actor-only</code> create per-step actor proofs and AS acceptances. Authenticating C cannot prove earlier hops. Companions add actor-signed proofs and issuer-signed receipts. <span class="refs"><a href="https://www.ietf.org/archive/id/draft-mw-oauth-actor-chain-03.html#section-5" rel="external noreferrer">Parent §5</a> · <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-3.6.3" rel="external noreferrer">Actor Profile §3.6.3</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-8.3" rel="external noreferrer">§8.3</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-11" rel="external noreferrer">§11</a> · <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-proofs-01.html#section-1.1" rel="external noreferrer">Actor-Signed Hop Proofs -01 §1.1</a> · <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-receipts-01.html#section-1" rel="external noreferrer">Actor Receipts -01 §1</a></span></p>
+      <p>Actor Profile’s 71 pages cover assertion grants, ID and refresh token inputs, and Transaction Tokens. This access-token exchange changes presenters. The 23-page standalone has an optional 10-page overview. <span class="refs"><a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-3.3.1" rel="external noreferrer">Actor Profile §3.3.1</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-4" rel="external noreferrer">§§4–7</a> · <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.txt" rel="external noreferrer">Introduction pp. 4–7, examples pp. 62–68, document history pp. 68–71</a> · Standalone §2, example pp. 3–5 · <a href="https://www.ietf.org/archive/id/draft-mw-oauth-actor-chain-overview-01.txt" rel="external noreferrer">Overview -01 §§1–10, background pp. 2–8</a></span></p>
+      <p><strong>Assumption.</strong> Liu intends §7.3’s join at B despite §9.5. Local wire tests paired only the standalone and parent -03. <strong>Co-author one flow.</strong> Agree how issuers establish A→B was complete. <span class="refs"><a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-7.3" rel="external noreferrer">Delegation Chain §7.3</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-9.5" rel="external noreferrer">§9.5</a></span></p>
+    </div>
+    </div>
+  </section>
+  <section class="reading-section recommendation" id="proposal" tabindex="-1" aria-labelledby="proposal-title">
+    <h2 id="proposal-title">Recommendation to the OAuth chairs</h2>
+    <p><strong>Invite the Actor Chain authors and the Actor Profile author to co-author the common exchange rules.</strong> Their text can specify who requests C’s step and how D recognizes a complete history. The chairs can facilitate open discussion of that text on the OAuth list and invite Liu et al. to illustrate when D needs the delegator’s own signed handoff. <span class="refs">IETF process guidance · <a href="https://www.rfc-editor.org/rfc/rfc2418.html#section-6.1" rel="external noreferrer">RFC 2418 §6.1</a> · <a href="https://www.rfc-editor.org/rfc/rfc7221.html#section-5.3" rel="external noreferrer">RFC 7221 §5.3</a></span></p>
+  </section>
+  <section class="reading-section collaboration" id="together" tabindex="-1" aria-labelledby="together-title">
+    <h2 id="together-title">Details we can work out together</h2>
+    <p>For a first joint test, C could use one signed JWT as both <code>client_assertion</code> and <code>actor_token</code>, as Actor Profile allows. Actor Chain - Declared Full permits an <code>actor_token</code> as an authorization input and still identifies C through client authentication. <span class="refs">Standalone §§2.2, 6 · <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-5.2.1" rel="external noreferrer">Actor Profile §5.2.1</a></span></p>
+    <p>Try two bearer inputs that both show A → B. When the AS knows the complete path for this branch, authorizes C and permits full disclosure, D should receive a signed declaration for A → B → C. When the AS can authenticate the input but cannot establish the full path, it should decline that request. A later case with B hidden can show what D can learn and verify about A and C. <span class="refs">Standalone §§8–9 · <a href="#disclosure">Selective disclosure</a></span></p>
+  </section>
+  <section class="discussion compact-diff" id="shared" tabindex="-1" aria-labelledby="shared-title">
+    <h2 id="shared-title"><span class="key diff-key">Two exchange rules to agree on</span></h2>
+    <p><strong>Who requests C’s step?</strong> The AS authorizes C in all three drafts. Shared text could distinguish two cases. <span class="diff-op">C requests authority to act for U</span>, or <span class="diff-op">B names C as its delegatee</span>. In this example both identify C as the current actor.</p>
+    <p><strong>What does D need beyond a valid signature?</strong> A signature authenticates the list the issuer supplied. D also needs a basis for accepting that every actor is present. The alternatives are <span class="diff-op">an explicit signed declaration, trusted chain-preservation and omission rules, or an authenticated sequence of handoffs back to a valid root grant</span>. Establishing who is presenting the token is a separate check.</p>
+    <p class="order-note" id="liu-order" tabindex="-1"><strong>* Record order.</strong> In the newest-first array [B → C, A → B], the older record’s delegatee and the newer record’s delegator are both B. <span class="diff-op">The published index expression compares A with C and rejects this pair.</span> Aligning the expression with the illustrated order would resolve the discrepancy. <span class="refs"><a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-7.3" rel="external noreferrer">Delegation Chain §7.3</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-9.5" rel="external noreferrer">§9.5</a></span></p>
+  </section>
+  <section class="reading-section" id="chronology" tabindex="-1" aria-labelledby="chronology-title">
+    <h2 id="chronology-title">Draft chronology <span class="year">2026</span></h2>
+    <p class="family-note"><strong>Actor Chain - Declared Full</strong> documents one of the six profiles in OAuth Actor Chain -03. Local interoperability tests paired this draft with Actor Chain -03. With roles reversed, both implementations accepted the same exchange parameters and signed claims under matching trust, policy and capabilities. They can add support for other profiles incrementally. One scope decision for shared text is whether workflow setup, the workflow identifier and profile selection are required or optional. <span class="refs">Standalone §§1, 3–5, 8 · <a href="https://www.ietf.org/archive/id/draft-mw-oauth-actor-chain-03.html#section-5" rel="external noreferrer">Parent profile family, §5</a>, <a href="https://www.ietf.org/archive/id/draft-mw-oauth-actor-chain-03.html#section-6" rel="external noreferrer">§6</a>, <a href="https://www.ietf.org/archive/id/draft-mw-oauth-actor-chain-03.html#section-14.3" rel="external noreferrer">§14.3</a> · <a href="https://mailarchive.ietf.org/arch/msg/oauth/P_ZgI52CXxVK5vh8-VQ7jh7XKOI/" rel="external noreferrer">27 November scope proposal</a></span></p>
+    <ol class="timeline" role="list" aria-label="Publication dates and the standalone manuscript">
+      <li><b>25 February · 27 March</b><span><a href="https://www.ietf.org/archive/id/draft-mw-spice-actor-chain-00.html" rel="external noreferrer">SPICE Actor Chain -00</a> began the series. <a href="https://www.ietf.org/archive/id/draft-mw-spice-actor-chain-04.html#section-11" rel="external noreferrer">Revision -04 §11</a> paired full nested <code>act</code> with <code>actp=declared-full</code>.</span></li>
+      <li><b>30 April · 1 May</b><span><a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-00.html" rel="external noreferrer">Actor Profile -00</a> and <a href="https://www.ietf.org/archive/id/draft-mw-oauth-actor-chain-00.html" rel="external noreferrer">OAuth Actor Chain -00</a> appeared on successive days.</span></li>
+      <li><b>6 June</b><span><a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html" rel="external noreferrer">Delegation Chain -00</a> specified an ordered array of signed handoff records.</span></li>
+      <li><b>9 October · 1 November</b><span><a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-01.html#section-14" rel="external noreferrer">Actor Profile -01 §14</a> required intact propagation. <a href="https://www.ietf.org/archive/id/draft-mw-oauth-actor-chain-03.html#section-5" rel="external noreferrer">OAuth Actor Chain -03 §5</a> defined the six-profile family.</span></li>
+      <li><b>26 November</b><span><a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-3.6.3" rel="external noreferrer">Actor Profile -02 §3.6.3</a> permitted marked omissions at issuance under a profile or trust agreement.</span></li>
+      <li><b>8 December</b><span><a href="#declared">Actor Chain - Declared Full -00</a> extracted that single profile from OAuth Actor Chain -03 as a standalone manuscript.</span></li>
+    </ol>
+    <p class="manuscript-source" id="manuscript" tabindex="-1">The 9 December 2026 working edition of Actor Chain - Declared Full adds the <a href="https://www.ietf.org/archive/id/draft-mw-oauth-actor-chain-overview-01.html" rel="external noreferrer">Informational overview -01</a> to §1 and the bibliography (§17.2). It retains the 8 December protocol rules.</p>
+  </section>
+  <section class="reading-section" id="disclosure" tabindex="-1" aria-labelledby="disclosure-title">
+    <h2 id="disclosure-title">Keeping selective disclosure possible</h2>
+    <p><strong>Suppose D may learn A and C, while B must stay confidential.</strong> Actor Chain - Declared Full requires full disclosure or rejection. The parent’s separate <code>verified-subset</code> profile already lets D verify A’s and C’s original proofs and AS acceptances with <code>coverage=disclosed</code>. D trusts the issuer for their membership and order. Only <code>verified-full</code> with <code>coverage=path</code> lets D verify the linked sequence from the root through C. If a required proof would reveal B through its signed target, the AS must reject that issuance. Actor Profile permits marked omission of whole inner actors under rules binding all relying parties. Its introspection service can also filter the view for D. Neither operation selects a disclosure profile for the workflow. The optional Actor-Signed Hop Proofs companion carries actor signatures in <code>actor_proofs</code>. The separate Actor Receipts companion carries issuer-signed, hash-linked <code>actor_receipts</code>. <span class="refs">Standalone §§3, 8, 15 · <a href="https://www.ietf.org/archive/id/draft-mw-oauth-actor-chain-03.html#section-12" rel="external noreferrer">Parent §12</a>, <a href="https://www.ietf.org/archive/id/draft-mw-oauth-actor-chain-03.html#section-15" rel="external noreferrer">§15</a>, <a href="https://www.ietf.org/archive/id/draft-mw-oauth-actor-chain-03.html#section-27.5" rel="external noreferrer">§27.5</a> · <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-3.6.3" rel="external noreferrer">Actor Profile §3.6.3</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-8.3" rel="external noreferrer">§8.3</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-11" rel="external noreferrer">§11</a> · <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-proofs-01.html#section-1.1" rel="external noreferrer">Actor-Signed Hop Proofs §1.1</a> · <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-receipts-01.html#section-1" rel="external noreferrer">Actor Receipts §1</a></span></p>
+    <p><strong>What the signed handoff reveals.</strong> In Delegation Chain, B’s identifier is a signed field of both A → B and B → C. Verifying B’s original attestation to B → C reveals B’s signed identifier to D. Redacting either endpoint invalidates the record signatures. Removing a record also invalidates the issued JWT’s signature over the array. A future partial presentation could reuse an intact handoff when the recipient may see all its signed fields. <span class="refs"><a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-4.4" rel="external noreferrer">Delegation Chain §4.4</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-7.3" rel="external noreferrer">§7.3</a> · <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-9.3" rel="external noreferrer">9.3</a> · <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-10.3" rel="external noreferrer">10.3</a></span></p>
+    <p class="design-note"><strong>Proposal for shared text.</strong> Say whether D receives the full history or a selected view, and who vouches for each disclosed fact. Evidence that A preceded C leaves open whether another actor intervened. <span class="refs"><a href="https://mailarchive.ietf.org/arch/msg/oauth/hyYB8Kr61CP-vrz_R_E5lRdIWhY/" rel="external noreferrer">OAuth list discussion</a> · <a href="https://www.ietf.org/archive/id/draft-mw-oauth-actor-chain-03.html#section-18.4" rel="external noreferrer">Parent §18.4</a> · <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-11" rel="external noreferrer">Actor Profile §11</a></span></p>
+  </section>
+  <details class="technical">
+    <summary id="technical">Technical walkthroughs and the missing-evidence case</summary>
+  <section class="walkthroughs" id="walkthroughs" tabindex="-1" aria-label="Three draft walkthroughs">
+    <div class="print-intro"><h2>Technical walkthroughs</h2><p>Double underlines mark shared steps. Dashed underlines mark differences in the requester or the evidence available to D.</p></div>
+    <div class="highlight-row"><button class="common-toggle" data-highlight="common" type="button" aria-pressed="false" aria-controls="comparison walkthroughs negative" hidden>Highlight shared steps <span class="toggle-state" aria-hidden="true">Off</span></button>
+      <button class="diff-toggle" data-highlight="differences" type="button" aria-pressed="false" aria-controls="comparison shared walkthroughs negative" hidden>Highlight differences <span class="toggle-state" aria-hidden="true">Off</span></button><p>A solid underline marks a shared step. A dashed underline marks how the requester or the evidence differs.</p></div>
+    <dl class="legend" aria-label="Shared diagram legend">
+      <div><dt>U</dt><dd>subject</dd></div><div><dt>A</dt><dd>first actor</dd></div><div><dt>B</dt><dd>prior actor</dd></div><div><dt>C</dt><dd>next actor</dd></div><div><dt>AS</dt><dd>authorization server</dd></div><div><dt>D</dt><dd>protected resource</dd></div>
+    </dl>
+    <p class="crypto-note"><strong>What the issuer’s signature covers in all three drafts.</strong> In these JWT exchanges the issuer signs U as subject, D as audience, C as current actor and the visible order A → B → C. In the Actor Chain - Declared Full and Actor Profile examples, C signs an assertion identifying itself to the AS. B’s optional signature in Delegation Chain attests to B → C. The outer JWT binds that handoff to U and D. D separately checks completeness and, when required, that C is presenting the token. <span class="refs">Standalone §2.3 · <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-5.4" rel="external noreferrer">Actor Profile §5.4</a> · <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#appendix-A" rel="external noreferrer">Delegation Chain Appendix A</a></span></p>
+    <p class="notation"><strong>Reading the diagrams.</strong> Each shows an RFC 8693 token exchange. Solid outlines mark shared roles or history. Dashed outlines mark roles that differ by draft. A, B and C denote the corresponding identities under each draft’s trust rules. A → B is chronological. B(A) means the outer <code>act</code> names B and the nested <code>act</code> names A. Arrows between boxes show token delivery, exchange or presentation.</p>
+<article id="declared" tabindex="-1" aria-labelledby="declared-title">
+    <h2 id="declared-title">Actor Chain - Declared Full</h2>
+  <p class="edition"><span class="ident">draft-mw-oauth-actor-chain-declared-full-00</span> <time datetime="2026-12-09">9 December 2026</time> <span class="status">Standalone manuscript</span></p>
+    <figure class="flow" aria-labelledby="declared-title">
+      <div class="flow-grid">
+        <div class="map">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 313 259" role="img" aria-labelledby="declared-map-title declared-map-desc">
+          <title id="declared-map-title">Actor Chain - Declared Full exchange in three steps</title>
+          <desc id="declared-map-desc">C extends A → B. D receives the AS’s signed declaration that A → B → C is complete.</desc>
+          <g class="stage-group" transform="translate(0 0)">
+            <text class="stage s1" x="13" y="18">1 · INPUT TOKEN AND TRUST</text>
+            <rect class="node same" x="13" y="28" width="103" height="30" rx="5"/>
+            <text class="actor same" x="64.5" y="49" text-anchor="middle">U · A → B</text>
+            <text class="verb" x="172" y="38" text-anchor="middle">held by</text>
+            <path class="shaft" d="M121 48 H220 M214 43 L220 48 L214 53"/>
+            <rect class="node varies" x="227" y="28" width="73" height="30" rx="5"/>
+            <text class="actor varies" x="263.5" y="49" text-anchor="middle">C</text>
+            <text class="detail" x="13" y="76">AS validates the accepted branch</text>
+            <path class="rule" d="M13 85 H300"/>
+          </g>
+          <g class="stage-group" transform="translate(0 88)">
+            <text class="stage s2" x="13" y="18">2 · AUTHORIZE C</text>
+            <rect class="node varies" x="13" y="28" width="103" height="30" rx="5"/>
+            <text class="actor varies" x="64.5" y="49" text-anchor="middle">C</text>
+            <text class="verb" x="172" y="38" text-anchor="middle">exchange</text>
+            <path class="shaft" d="M121 48 H220 M214 43 L220 48 L214 53"/>
+            <rect class="node same" x="227" y="28" width="73" height="30" rx="5"/>
+            <text class="actor same" x="263.5" y="49" text-anchor="middle">AS</text>
+            <text class="detail" x="13" y="76">C signs its client assertion</text>
+            <path class="rule" d="M13 85 H300"/>
+          </g>
+          <g class="stage-group" transform="translate(0 176)">
+            <text class="stage s3" x="13" y="18">3 · VERIFY AT D</text>
+            <rect class="node same" x="13" y="28" width="103" height="30" rx="5"/>
+            <text class="actor same" x="64.5" y="49" text-anchor="middle">C</text>
+            <text class="verb" x="172" y="38" text-anchor="middle">present</text>
+            <path class="shaft" d="M121 48 H220 M214 43 L220 48 L214 53"/>
+            <rect class="node same" x="227" y="28" width="73" height="30" rx="5"/>
+            <text class="actor same" x="263.5" y="49" text-anchor="middle">D</text>
+            <text class="detail" x="13" y="76">D checks the signed declaration</text>
+          </g>
+        </svg>
+        </div>
+        <ol class="steps" role="list" aria-label="Draft requirements and example messages">
+          <li><p>C holds a bearer JWT for U, addressed to C, with nested B(A). A redeemed the bootstrap context and B extended the workflow. <span class="common-op" data-fact="input">The AS validates the signed <code>subject_token</code></span>, checks the accepted branch and confirms that C was an intended recipient. <span class="refs" aria-label="Standalone Actor Chain - Declared Full sections 2.1, 7.1–7.3, 8">§§&nbsp;2.1, 7.1–7.3, 8</span></p></li>
+          <li><p><span class="diff-op">C requests the exchange using <code>subject_token</code>, <code>actor_chain_profile=declared-full</code>, resource D and a <code>client_assertion</code> signed with C’s registered key.</span> The AS maps the authenticated client to C and <span class="common-op" data-fact="authorize">authorizes C to act for U</span> at D within scope. It <span class="common-op" data-fact="issue">signs a token for D naming U, C and the actors in order</span>. It nests C(B(A)) and preserves <code>acti</code> and <code>actp</code>. Full disclosure must be permitted. C checks the returned path. <span class="refs" aria-label="Standalone Actor Chain - Declared Full sections 2.2–2.3, 4, 6, 8">§§&nbsp;2.2–2.3, 4, 6, 8</span></p></li>
+          <li><p><span class="common-op" data-fact="verify">D verifies the issuer’s JWT signature</span> and checks issuer, audience, validity, scope and required claims. <span class="diff-op">With signed <code>actp=declared-full</code>, the issuer attests that it included every actor it accepted on this path.</span> Introspection can confirm activity. The illustrated token is bearer. If D must authenticate live C, C requests a sender-bound successor. With DPoP, D verifies possession of the token-bound key and trusts the issuer to have bound it to C for D. <span class="refs" aria-label="Standalone Actor Chain - Declared Full sections 9.1–9.3, 11">§§&nbsp;9.1–9.3, 11</span></p></li>
+        </ol>
+      </div>
+      <figcaption><strong>Text equivalent</strong> C extends A → B. D receives the AS’s signed declaration that A → B → C is complete.</figcaption>
+    </figure>
+  </article>
+<article id="profile" tabindex="-1" aria-labelledby="profile-title">
+    <h2 id="profile-title">OAuth Actor Profile for Delegation</h2>
+    <p class="edition"><a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html" rel="external noreferrer"><span class="ident">draft-mcguinness-oauth-actor-profile-02</span></a> <time datetime="2026-11-26">26 November 2026</time> <span class="status">Published Internet-Draft</span></p>
+    <p class="lineage"><strong>What changed on 26 November.</strong> <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-00.html#section-8.4" rel="external noreferrer">Actor Profile -00 §8.4</a> already required <code>chain_complete:false</code> when introspection filtered inner actors. Under <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-01.html#section-14" rel="external noreferrer">-01 §14</a>, an issuer had to preserve the chain or reject. <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-3.6.3" rel="external noreferrer">Revision -02 §3.6.3</a> permits marked omissions at issuance under a profile or trust agreement binding all relying parties. Introspection reports known issuer omissions with both the flag and the agreed marking. <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-8.3" rel="external noreferrer">§8.3</a></p>
+    <p class="lineage"><strong>Repeated actor.</strong> A fresh exchange by the same outer actor appends an occurrence under Actor Chain - Declared Full §8. For an exact identity match, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-01.html#section-3.6.2.1" rel="external noreferrer">Actor Profile -01 §3.6.2.1</a> allowed the issuer to retain the chain unchanged. <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-3.6.2" rel="external noreferrer">Revision -02 §3.6.2</a> requires the issuer to avoid a duplicate on an exact match of the outer actor’s identifier pair, subject to §3.6.3’s omission rules.</p>
+    <figure class="flow" aria-labelledby="profile-title">
+      <div class="flow-grid">
+        <div class="map">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 313 259" role="img" aria-labelledby="profile-map-title profile-map-desc">
+          <title id="profile-map-title">OAuth Actor Profile for Delegation exchange in three steps</title>
+          <desc id="profile-map-desc">C supplies its actor credential. D interprets A → B → C under the issuer’s propagation and omission rules.</desc>
+          <g class="stage-group" transform="translate(0 0)">
+            <text class="stage s1" x="13" y="18">1 · INPUT TOKEN AND TRUST</text>
+            <rect class="node same" x="13" y="28" width="103" height="30" rx="5"/>
+            <text class="actor same" x="64.5" y="49" text-anchor="middle">U · A → B</text>
+            <text class="verb" x="172" y="38" text-anchor="middle">held by</text>
+            <path class="shaft" d="M121 48 H220 M214 43 L220 48 L214 53"/>
+            <rect class="node varies" x="227" y="28" width="73" height="30" rx="5"/>
+            <text class="actor varies" x="263.5" y="49" text-anchor="middle">C</text>
+            <text class="detail" x="13" y="76">AS validates the issuer’s token</text>
+            <path class="rule" d="M13 85 H300"/>
+          </g>
+          <g class="stage-group" transform="translate(0 88)">
+            <text class="stage s2" x="13" y="18">2 · AUTHORIZE C</text>
+            <rect class="node varies" x="13" y="28" width="103" height="30" rx="5"/>
+            <text class="actor varies" x="64.5" y="49" text-anchor="middle">C</text>
+            <text class="verb" x="172" y="38" text-anchor="middle">exchange</text>
+            <path class="shaft" d="M121 48 H220 M214 43 L220 48 L214 53"/>
+            <rect class="node same" x="227" y="28" width="73" height="30" rx="5"/>
+            <text class="actor same" x="263.5" y="49" text-anchor="middle">AS</text>
+            <text class="detail" x="13" y="76">C’s signed JWT also identifies C</text>
+            <path class="rule" d="M13 85 H300"/>
+          </g>
+          <g class="stage-group" transform="translate(0 176)">
+            <text class="stage s3" x="13" y="18">3 · VERIFY AT D</text>
+            <rect class="node same" x="13" y="28" width="103" height="30" rx="5"/>
+            <text class="actor same" x="64.5" y="49" text-anchor="middle">C</text>
+            <text class="verb" x="172" y="38" text-anchor="middle">present</text>
+            <path class="shaft" d="M121 48 H220 M214 43 L220 48 L214 53"/>
+            <rect class="node same" x="227" y="28" width="73" height="30" rx="5"/>
+            <text class="actor same" x="263.5" y="49" text-anchor="middle">D</text>
+            <text class="detail" x="13" y="76">D checks the signed actor history</text>
+          </g>
+        </svg>
+        </div>
+        <ol class="steps" role="list" aria-label="Draft requirements and example messages">
+          <li><p>C holds a JWT access token for U with B(A). <span class="common-op" data-fact="input">The AS validates the signed <code>subject_token</code></span>, checks that local policy permits C to use a listed audience from this issuer, enforces the depth limit and checks the issuer’s authority to assert B. The input token’s issuer vouches for the earlier history. <span class="refs">§§&nbsp;<a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-3.6.1" rel="external noreferrer">3.6.1</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-5.1.2" rel="external noreferrer">5.1.2</a></span></p></li>
+          <li><p><span class="diff-op">C requests the exchange with <code>subject_token</code> and uses its own signed JWT as both <code>client_assertion</code> and <code>actor_token</code></span> (<code>actor_token_type</code> is <code>urn:ietf:params:oauth:token-type:jwt</code>). The AS validates <code>iss=sub=C</code> against C’s registration, confirms policy permits its use as an actor credential and <span class="common-op" data-fact="authorize">authorizes C to act for U</span>. It <span class="common-op" data-fact="issue">signs a token for D naming U, C and the actors in order</span>. C’s <code>act.iss</code> identifies its registration AS. The inherited B(A) nests under C. For a sender-bound result, the AS verifies C’s proof and binds the new token to that key or certificate. <span class="refs">§§&nbsp;<a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-3.6.2" rel="external noreferrer">3.6.2</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-5.2.1" rel="external noreferrer">5.2.1</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-5.4" rel="external noreferrer">5.4</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-6.4" rel="external noreferrer">6.4</a></span></p></li>
+          <li><p><span class="common-op" data-fact="verify">D verifies the issuer’s JWT signature</span> and, for delegated access, checks that U may perform the operation and C may exercise that authority. Prior actors supply audit context. <span class="diff-op">The issuer preserves the chain or rejects. If binding rules permit an omission, the issuer applies the marker those rules define.</span> For DPoP or mTLS, D checks possession against the token’s top-level <code>cnf</code>. Without <code>cnf</code>, D treats the token as bearer. <span class="refs">§§&nbsp;<a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-3.6.3" rel="external noreferrer">3.6.3</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-8.1.1" rel="external noreferrer">8.1.1</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-8.2" rel="external noreferrer">8.2</a></span></p></li>
+        </ol>
+      </div>
+      <figcaption><strong>Text equivalent</strong> C supplies its actor credential. D interprets A → B → C under the issuer’s propagation and omission rules.</figcaption>
+    </figure>
+    <p class="lineage"><strong>Why Actor Profile is longer.</strong> Its other flows include direct redemption of JWT assertion grants, actor handling on authorization-code and client-credentials grants, preserving history on refresh, and issuing Transaction Tokens. This example uses a JWT access token and C’s client assertion. The presenter changes from B to C even when the successor is a bearer token. <span class="refs"><a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-4" rel="external noreferrer">§4</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-5.4" rel="external noreferrer">§5.4</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-6.5" rel="external noreferrer">§6.5</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-7" rel="external noreferrer">§7</a></span></p>
+  </article>
+<article id="liu" tabindex="-1" aria-labelledby="liu-title">
+    <h2 id="liu-title">Delegation Chain for OAuth 2.0</h2>
+    <p class="edition"><a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html" rel="external noreferrer"><span class="ident">draft-liu-oauth-chain-delegation-00</span></a> <time datetime="2026-06-06">6 June 2026</time> <span class="status">Latest published revision · expired 8 December 2026</span></p>
+    <figure class="flow" aria-labelledby="liu-title">
+      <div class="flow-grid">
+        <div class="map">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 313 259" role="img" aria-labelledby="liu-map-title liu-map-desc">
+          <title id="liu-map-title">Delegation Chain for OAuth 2.0 exchange in three steps</title>
+          <desc id="liu-map-desc">B delegates to C. D checks the signed records, U’s original grant to A and the identity of the presenter. The text equivalent explains the index rule.</desc>
+          <g class="stage-group" transform="translate(0 0)">
+            <text class="stage s1" x="13" y="18">1 · INPUT TOKEN AND TRUST</text>
+            <rect class="node same" x="13" y="28" width="103" height="30" rx="5"/>
+            <text class="actor same" x="64.5" y="49" text-anchor="middle">U · A → B</text>
+            <text class="verb" x="172" y="38" text-anchor="middle">held by</text>
+            <path class="shaft" d="M121 48 H220 M214 43 L220 48 L214 53"/>
+            <rect class="node varies" x="227" y="28" width="73" height="30" rx="5"/>
+            <text class="actor varies" x="263.5" y="49" text-anchor="middle">B</text>
+            <text class="detail" x="13" y="76">AS checks B’s token and authority</text>
+            <path class="rule" d="M13 85 H300"/>
+          </g>
+          <g class="stage-group" transform="translate(0 88)">
+            <text class="stage s2" x="13" y="18">2 · AUTHORIZE C</text>
+            <rect class="node varies" x="13" y="28" width="103" height="30" rx="5"/>
+            <text class="actor varies" x="64.5" y="49" text-anchor="middle">B</text>
+            <text class="verb" x="172" y="38" text-anchor="middle">exchange</text>
+            <path class="shaft" d="M121 48 H220 M214 43 L220 48 L214 53"/>
+            <rect class="node same" x="227" y="28" width="73" height="30" rx="5"/>
+            <text class="actor same" x="263.5" y="49" text-anchor="middle">AS</text>
+            <text class="detail" x="13" y="76">AS signs the B → C record</text>
+            <path class="rule" d="M13 85 H300"/>
+          </g>
+          <g class="stage-group" transform="translate(0 176)">
+            <text class="stage s3" x="13" y="18">3 · VERIFY AT D</text>
+            <rect class="node same" x="13" y="28" width="103" height="30" rx="5"/>
+            <text class="actor same" x="64.5" y="49" text-anchor="middle">C</text>
+            <text class="verb" x="172" y="38" text-anchor="middle">present</text>
+            <path class="shaft" d="M121 48 H220 M214 43 L220 48 L214 53"/>
+            <rect class="node same" x="227" y="28" width="73" height="30" rx="5"/>
+            <text class="actor same" x="263.5" y="49" text-anchor="middle">D</text>
+            <text class="detail" x="13" y="76">D checks the records and root grant</text>
+          </g>
+        </svg>
+        </div>
+        <ol class="steps" role="list" aria-label="Draft requirements and example messages">
+          <li><p>In this single-domain case, B holds a JWT with U as subject and the A → B record. <span class="diff-op">B requests the exchange with <code>subject_token</code> and names C in <code>delegatee_id</code>.</span> The attestation example authenticates B’s request with client attestation and proof of possession. <span class="common-op" data-fact="input">The AS validates B’s <code>subject_token</code></span>, checks B’s permission to delegate and verifies that C’s identifier represents an authentic, active delegatee. <span class="refs">§§&nbsp;<a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-5.2" rel="external noreferrer">5.2</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-5.6" rel="external noreferrer">5.6</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-7.3" rel="external noreferrer">7.3</a></span></p></li>
+          <li><p>After checking freshness, scope narrowing and any required user approval, the AS <span class="common-op" data-fact="authorize">authorizes the handoff to C for U</span>. It <span class="common-op" data-fact="issue">signs a token for D naming U, C and the actors in order</span>. It puts C in <code>act.sub</code>, signs the new B → C record and retains the A → B record, newest first. Each <code>as_signature</code> is required. B’s recommended <code>delegator_signature</code> covers the same record fields. <span class="refs">§§&nbsp;<a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-4.4" rel="external noreferrer">4.4</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-5.6" rel="external noreferrer">5.6</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-5.7" rel="external noreferrer">5.7</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-7.3" rel="external noreferrer">7.3</a></span></p></li>
+          <li><p><span class="common-op" data-fact="verify">D verifies the issuer’s JWT signature</span> over the ordered array and verifies the AS signature on each record. D checks continuity and per-hop scope narrowing, then matches the newest delegatee to <code>act.sub</code>. If a record omits scope, D needs trusted information for any predecessor scope it must compare. If B also signed its handoff, D should verify B’s signature. <span class="diff-op">AS attestation or introspection can establish the root grant. D must also check the current status of this token’s originating grant, directly or by introspection.</span> A detected revoked handoff invalidates the token even though its history remains authentic. D must match the authenticated presenter to C. Opaque tokens require introspection. A JWT carrying only a chain reference requires retrieval. <span class="refs">§§&nbsp;<a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-9.1" rel="external noreferrer">9.1–9.6</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-10.3" rel="external noreferrer">10.3–10.6</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-10.8" rel="external noreferrer">10.8</a></span></p></li>
+        </ol>
+      </div>
+      <figcaption><strong>Text equivalent</strong> B delegates to C. D checks the signed records, U’s original grant to A and the identity of the presenter. In <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-7.3" rel="external noreferrer">§7.3</a>, the records [B → C, A → B] meet at B. The <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-9.5" rel="external noreferrer">§9.5</a> formula compares A with C and rejects that pair. The root grant is separate in <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-7.2" rel="external noreferrer">§7.2</a> and §7.3, while <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-10.4" rel="external noreferrer">§10.4</a> also counts U → A as a record. Shared text can settle both conventions.</figcaption>
+    </figure>
+  </article>
+  </section>
+  <section class="discussion" id="negative" tabindex="-1" aria-labelledby="negative-title">
+    <h2 id="negative-title">When D lacks evidence of completeness</h2>
+    <div class="highlight-row"><button class="common-toggle" data-highlight="common" type="button" aria-pressed="false" aria-controls="comparison walkthroughs negative" hidden>Highlight shared steps <span class="toggle-state" aria-hidden="true">Off</span></button>
+      <button class="diff-toggle" data-highlight="differences" type="button" aria-pressed="false" aria-controls="comparison shared walkthroughs negative" hidden>Highlight differences <span class="toggle-state" aria-hidden="true">Off</span></button><p>Highlight the common conclusion, or compare the missing evidence and the response each draft calls for.</p></div>
+    <p><strong>Negative case.</strong> D receives authentic actor history ending in C. Scope and presenter checks succeed. D requires the complete accepted history. Each draft illustrates a different way that evidence can be missing.</p>
+    <div class="negative-cases">
+      <div>
+        <h3>Actor Chain - Declared Full</h3>
+        <p><span class="diff-op">D sees C(B(A)), but the token lacks the signed <code>actp=declared-full</code> declaration.</span> <span class="refs" aria-label="Standalone Actor Chain - Declared Full sections 3, 4">§§ 3, 4</span></p>
+        <p class="response"><strong>Decision.</strong> <span class="common-op" data-fact="incomplete">D cannot accept the path as complete.</span> Reject with HTTP 401 <code>invalid_token</code> for the required profile. <span class="refs" aria-label="Standalone Actor Chain - Declared Full sections 3, 13">§§ 3, 13</span></p>
+      </div>
+      <div>
+        <h3>Actor Profile</h3>
+        <p><span class="diff-op">D asks the authorization server about the token (introspection). The service filters out B, shows A → C and returns <code>chain_complete:false</code>.</span> If the AS knows the issuer omitted actors, the response also includes the agreed marker. If the flag is absent, D should assume completeness unless policy or context indicates otherwise. <span class="refs">§§ <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-3.6.3" rel="external noreferrer">3.6.3</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-8.3" rel="external noreferrer">8.3</a></span></p>
+        <p class="response"><strong>Decision.</strong> <span class="common-op" data-fact="incomplete">D cannot record the chain as complete.</span> If completeness is required, return HTTP 401 <code>invalid_token</code>. Other requests may still use U and C for authorization. <span class="refs">§§ <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-8.1.1" rel="external noreferrer">8.1.1</a>, <a href="https://www.ietf.org/archive/id/draft-mcguinness-oauth-actor-profile-02.html#section-8.3" rel="external noreferrer">8.3</a></span></p>
+      </div>
+      <div>
+        <h3>Delegation Chain</h3>
+        <p><span class="diff-op">The record signatures verify, but D cannot establish U’s original grant to A through introspection or trusted AS attestation.</span> Resolving a <code>root_evidence_ref</code> is deployment-specific. <span class="refs">§§ <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-4.4" rel="external noreferrer">4.4</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-9.2" rel="external noreferrer">9.2</a></span></p>
+        <p class="response"><strong>Decision.</strong> <span class="common-op" data-fact="incomplete">D cannot establish a complete path to a trusted root.</span> D should reject if it cannot establish the root of the chain. It must check that the root grant is still valid. <span class="refs">§§ <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-7.1" rel="external noreferrer">7.1</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-9.2" rel="external noreferrer">9.2</a>, <a href="https://www.ietf.org/archive/id/draft-liu-oauth-chain-delegation-00.html#section-10.8" rel="external noreferrer">10.8</a></span></p>
+      </div>
+    </div>
+  </section>
+  </details>
+</main>
+<script>
+(() => {
+  const report = document.querySelector('main');
+  for (const kind of ['common', 'differences']) {
+    const controls = report.querySelectorAll('[data-highlight="' + kind + '"]');
+    for (const button of controls) {
+      button.hidden = false;
+      button.addEventListener('click', () => {
+        const enabled = report.classList.toggle('show-' + kind);
+        for (const control of controls) {
+          control.setAttribute('aria-pressed', String(enabled));
+          control.querySelector('.toggle-state').textContent = enabled ? 'On' : 'Off';
+        }
+      });
+    }
+  }
+})();
+</script>
+</body>
+</html>

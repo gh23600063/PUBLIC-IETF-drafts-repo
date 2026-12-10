@@ -1,0 +1,1288 @@
+
+
+
+
+Individual Submission                                          A. Prasad
+Internet-Draft
+Updates: 8693, 9068 (if approved)                            R. Krishnan
+Intended status: Standards Track
+Expires: 12 June 2027                                           D. Lopez
+
+                                                            S. Addepalli
+
+                                                             S. Krishnan
+                                                         9 December 2026
+
+
+                OAuth Actor Chain: Declared Full Profile
+              draft-mw-oauth-actor-chain-declared-full-00
+
+Abstract
+
+   A protected resource can require the complete sequence of actors that
+   an authorization server accepted along the delegation path of an
+   access token.  This document specifies the Declared Full profile of
+   OAuth Actor Chain for that use.  It defines how a client starts a
+   workflow, extends it by token exchange, and receives a signed JSON
+   Web Token (JWT) access token carrying the workflow identifier,
+   profile, and complete nested actor history.  It also specifies how a
+   resource validates the declaration and how cooperating authorization
+   servers can preserve it across a trust boundary.  The issuing server
+   attests to the history.  A resource can also authenticate the live
+   presenter when the issuer binds the current actor to a key and the
+   presenter proves possession of that key.  This document updates RFC
+   8693 and RFC 9068 for this profile's exchange error responses and
+   client validation of returned tokens.
+
+Note to Reviewers
+
+   This note is to be removed before publishing as an RFC.
+
+   This individual draft is a local co-author review edition extracted
+   from OAuth Actor Chain revision -03.  The byline follows the
+   published document.  Each listed author is asked to confirm the text,
+   attribution, and contact details before submission.
+
+Status of This Memo
+
+   This Internet-Draft is submitted in full conformance with the
+   provisions of BCP 78 and BCP 79.
+
+
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                  [Page 1]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+   Internet-Drafts are working documents of the Internet Engineering
+   Task Force (IETF).  Note that other groups may also distribute
+   working documents as Internet-Drafts.  The list of current Internet-
+   Drafts is at https://datatracker.ietf.org/drafts/current/.
+
+   Internet-Drafts are draft documents valid for a maximum of six months
+   and may be updated, replaced, or obsoleted by other documents at any
+   time.  It is inappropriate to use Internet-Drafts as reference
+   material or to cite them other than as "work in progress."
+
+   This Internet-Draft will expire on 12 June 2027.
+
+Copyright Notice
+
+   Copyright (c) 2026 IETF Trust and the persons identified as the
+   document authors.  All rights reserved.
+
+   This document is subject to BCP 78 and the IETF Trust's Legal
+   Provisions Relating to IETF Documents (https://trustee.ietf.org/
+   license-info) in effect on the date of publication of this document.
+   Please review these documents carefully, as they describe your rights
+   and restrictions with respect to this document.  Code Components
+   extracted from this document must include Revised BSD License text as
+   described in Section 4.e of the Trust Legal Provisions and are
+   provided without warranty as described in the Revised BSD License.
+
+Table of Contents
+
+   1.  Introduction  . . . . . . . . . . . . . . . . . . . . . . . .   3
+   2.  Example of C's exchange for D . . . . . . . . . . . . . . . .   3
+     2.1.  The two JWTs sent by C  . . . . . . . . . . . . . . . . .   4
+     2.2.  Exchange request  . . . . . . . . . . . . . . . . . . . .   4
+     2.3.  Successor token and presentation to D . . . . . . . . . .   5
+   3.  Terminology and profile selection . . . . . . . . . . . . . .   6
+   4.  Workflow state and signed access tokens . . . . . . . . . . .   7
+   5.  Discovery and resource policy . . . . . . . . . . . . . . . .   8
+   6.  Delegation authority, resource, and scope . . . . . . . . . .   8
+   7.  Authenticated bootstrap and root issuance . . . . . . . . . .   9
+     7.1.  Request a bootstrap context . . . . . . . . . . . . . . .  10
+     7.2.  Read the authenticated binding  . . . . . . . . . . . . .  10
+     7.3.  Redeem for the first access token . . . . . . . . . . . .  11
+   8.  Token exchange and full disclosure  . . . . . . . . . . . . .  11
+   9.  Access token validation . . . . . . . . . . . . . . . . . . .  12
+     9.1.  Common checks . . . . . . . . . . . . . . . . . . . . . .  12
+     9.2.  Checks by role  . . . . . . . . . . . . . . . . . . . . .  12
+     9.3.  Binding the live presenter  . . . . . . . . . . . . . . .  13
+   10. Cross-domain preservation . . . . . . . . . . . . . . . . . .  14
+     10.1.  Get a preservation grant from the source AS  . . . . . .  14
+
+
+
+Prasad, et al.            Expires 12 June 2027                  [Page 2]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+     10.2.  Redeem at the destination AS . . . . . . . . . . . . . .  14
+     10.3.  Grant signature and type . . . . . . . . . . . . . . . .  15
+   11. Token introspection . . . . . . . . . . . . . . . . . . . . .  16
+   12. Replay, retries, and fan-out  . . . . . . . . . . . . . . . .  17
+   13. Errors, challenges, and availability  . . . . . . . . . . . .  17
+   14. Security Considerations . . . . . . . . . . . . . . . . . . .  19
+   15. Privacy Considerations  . . . . . . . . . . . . . . . . . . .  19
+   16. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  20
+   17. References  . . . . . . . . . . . . . . . . . . . . . . . . .  20
+     17.1.  Normative References . . . . . . . . . . . . . . . . . .  20
+     17.2.  Informative References . . . . . . . . . . . . . . . . .  22
+   Authors' Addresses  . . . . . . . . . . . . . . . . . . . . . . .  23
+
+1.  Introduction
+
+   OAuth 2.0 Token Exchange defines the act claim for an actor and
+   nested prior actors [RFC8693].  A recipient cannot tell from the
+   nesting alone whether it has seen every actor on the accepted path.
+   In Declared Full, the issuer signs actp with the value declared-full
+   alongside that history.  This gives a recipient that trusts the
+   issuer for this purpose an explicit basis for interpreting
+   completeness.
+
+   An authorization server (AS) starts a workflow by binding its subject
+   and first actor at bootstrap.  The initiating actor redeems the
+   resulting context for a root access token.  Each accepted native
+   extension adds one authenticated actor to the path.  A resource
+   verifies the signed declaration when it receives the token.
+   Cooperating ASs can also carry the same path across a trust boundary.
+
+   This document extracts one profile of [ACTOR-CHAIN-03].  The series
+   began with the SPICE Actor Chain draft of 25 February 2026
+   [SPICE-ACTOR-CHAIN-00] and continued in OAuth.  The parent defines
+   six profiles.  This individual submission defines only Declared Full
+   and leaves the parent series in place.  The companion overview
+   [ACTOR-CHAIN-OVERVIEW] explains how the profiles combine assurance
+   and disclosure.  Implementers can implement the flows below using
+   this document and its normative references.
+
+2.  Example of C's exchange for D
+
+   The AS at https://as.example/ started a workflow for subject U with A
+   as the first actor.  A obtained a token addressed to B's service.  B
+   exchanged it for a token addressed to C's service.  The AS authorizes
+   C to exchange that token, act for U, and obtain review:read at D.  C
+   and D may see the whole path.  All three ActorIDs use the AS's
+   namespace.
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                  [Page 3]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+2.1.  The two JWTs sent by C
+
+   C received a bearer access token with U as its subject and
+   https://c.example/ as its audience.  Its accepted path is A, then B.
+   Both the input and output access tokens use ES256 and typ=at+jwt,
+   with a kid for the AS signing key.  Times and identifiers are
+   illustrative.
+
+   {
+     "iss": "https://as.example/", "sub": "U",
+     "aud": "https://c.example/", "client_id": "B",
+     "iat": 1800000000, "exp": 1800000300, "jti": "in-B-1",
+     "scope": "review:read",
+     "actp": "declared-full", "acti": "H3qvLZYmYk12SqaNw4Fm_g",
+     "act": {
+       "iss": "https://as.example/", "sub": "B",
+       "act": {"iss": "https://as.example/", "sub": "A"}
+     }
+   }
+
+   C authenticates with a JWT it signs using its registered client key
+   under [RFC7523] as updated by [RFC10070].  The protected type is
+   client-authentication+jwt.  The sole audience is the AS issuer
+   identifier, https://as.example/. The AS maps the registered client C
+   to its actor identity.
+
+   {
+     "iss": "C", "sub": "C", "aud": "https://as.example/",
+     "iat": 1800000010, "exp": 1800000070, "jti": "auth-C-1"
+   }
+
+2.2.  Exchange request
+
+   C posts to https://as.example/token using application/x-www-form-
+   urlencoded.  The JSON shows the decoded fields.  The bracketed values
+   stand for the two compact JWTs.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                  [Page 4]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+   {
+     "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+     "subject_token": "<incoming access token>",
+     "subject_token_type":
+       "urn:ietf:params:oauth:token-type:access_token",
+     "requested_token_type":
+       "urn:ietf:params:oauth:token-type:access_token",
+     "resource": "https://d.example/review",
+     "scope": "review:read",
+     "actor_chain_profile": "declared-full",
+     "client_assertion_type":
+       "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+     "client_assertion": "<C client assertion>"
+   }
+
+2.3.  Successor token and presentation to D
+
+   The AS validates the incoming token, authenticates C and authorizes C
+   for U, the target, the scope and full disclosure.  It appends C.
+   Chronological A, B, C is encoded as C containing B containing A.
+
+   {
+     "iss": "https://as.example/", "sub": "U",
+     "aud": "https://d.example/review", "client_id": "C",
+     "iat": 1800000010, "exp": 1800000300, "jti": "out-C-1",
+     "scope": "review:read",
+     "actp": "declared-full", "acti": "H3qvLZYmYk12SqaNw4Fm_g",
+     "act": {
+       "iss": "https://as.example/", "sub": "C",
+       "act": {
+         "iss": "https://as.example/", "sub": "B",
+         "act": {"iss": "https://as.example/", "sub": "A"}
+       }
+     }
+   }
+
+   The response carries the JWT as access_token, the requested access
+   token type as issued_token_type, token_type=Bearer, expires_in=290
+   and scope=review:read.  C checks the result before presenting it to
+   D.
+
+   D verifies the trusted issuer and signature, audience, validity,
+   granted scope, and required Actor Chain claims.  The signed profile
+   tells D that A, B, C is the complete path the AS accepted for this
+   token.  Earlier actors remain informational for access control.  If D
+   also needs to verify live C, C requests a DPoP-bound successor and
+   presents its key proof to D.  The input token in this example remains
+   bearer in either run (Section 9.3).
+
+
+
+Prasad, et al.            Expires 12 June 2027                  [Page 5]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+3.  Terminology and profile selection
+
+   The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+   "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
+   "OPTIONAL" in this document are to be interpreted as described in BCP
+   14 [RFC2119] [RFC8174] when, and only when, they appear in all
+   capitals.
+
+   The _subject_ is the party or context represented by the workflow.
+   An _actor_ is an entity the AS authenticates and authorizes for a
+   transition.  The _current actor_ is the latest such actor on the
+   token's path.  A _presenter_ is the entity offering a token to a
+   recipient.  An AS establishes the current actor independently of
+   possession of the subject token.  Its authenticated client-to-actor
+   and actor-to-subject authorization bindings are deployment policy.
+
+   An implementation applies the rules for the roles it performs as
+   client, AS, or resource.  Native issuance consists of root and
+   extend.  Section 10 applies when the peers support cross-domain
+   preservation.  Section 11 applies when a resource uses introspection.
+   Those are capability and deployment choices within the same profile.
+
+   At bootstrap, root redemption, and token exchange, the client selects
+   declared-full in exactly one actor_chain_profile field.  At bootstrap
+   the AS MUST return the selected actp in the authenticated binding or
+   reject the request.  At issuance the AS MUST sign that same actp in
+   the access token or preservation grant, or reject the request.  When
+   redeeming a preservation grant, the destination AS takes the
+   selection from the signed grant. actp and acti are immutable within a
+   workflow.
+
+   Implementations MUST NOT infer a profile from a nested act, from
+   local defaults, or from absence of evidence.  An absent actp leaves
+   ordinary OAuth semantics intact.  A party requiring Declared Full
+   MUST reject a token with absent or different actp.  Other profiles
+   advertised by a peer can coexist with this one.
+
+   Implementations MUST reject duplicate JSON members, missing required
+   members, malformed types, and unknown profile or transition values in
+   profile processing.  No proof version, evidence selector, transition
+   parameter, or additional grant type is needed for native issuance.
+   The values root, extend, and preserve name operations in this
+   specification.
+
+
+
+
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                  [Page 6]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+4.  Workflow state and signed access tokens
+
+   The AS MUST issue a signed JWT access token [RFC7515] [RFC7519] with
+   iss, sub, aud, iat, exp, jti, actp, acti, and act.  The applicable
+   OAuth access-token profile governs the other claims.  The AS SHOULD
+   use the JWT access-token type at+jwt.  An issuer or resource using
+   this type follows [RFC9068], including its client_id claim and
+   algorithm support requirements.  Tokens SHOULD expire one to ten
+   minutes after issuance.
+
+   This document updates Section 6 of [RFC9068] for a client that
+   explicitly selects Declared Full.  That client inspects the signed
+   JWT to perform the returned-token checks in Section 9.2.  For other
+   OAuth transactions the client continues to treat access tokens as
+   opaque.
+
+   When creating the bootstrap context for a root, the AS MUST generate
+   acti with a cryptographically secure pseudorandom generator providing
+   at least 122 bits of entropy.  The identifier is an opaque, workflow-
+   local string.  It MUST NOT encode actor identities, the profile,
+   targets, or business data.  The root uses this identifier, and every
+   successor on every branch retains it.  The jti identifies an
+   individual JWT.  Neither identifier grants authority.
+
+   An ActorID is a JSON object with exactly two non-empty string
+   members, iss (an absolute issuer URI) and sub (the actor's identifier
+   in that issuer's namespace).  Equality compares both decoded strings
+   exactly, including case.  Every issued act node carries that pair.
+   Its optional nested act object carries the immediately preceding
+   node.  The first actor has no nested act.  Reading from the innermost
+   object outward reconstructs the ordered occurrences from root to
+   current.  For interoperability, an issuer can construct each new node
+   using only iss, sub, and the nested act when present.  Peers using
+   additional identity claims follow Section 4.1 of [RFC8693] and the
+   applicable disclosure policy.  Preservation carries the entire
+   existing act value unchanged (Section 10).  Only iss and sub
+   determine ActorID equality.  The token-level iss identifies the
+   declaring AS and the token-level sub names the subject.
+
+   The AS MUST include the entire accepted path for this token in act,
+   with its current actor outermost.  It MUST NOT put actc or acte in a
+   Declared token.  The client omits actor_chain_step_proof and
+   actor_chain_view_opening.  A recipient MUST reject either forbidden
+   claim, even when it is empty.  An access token under this profile
+   needs no per-actor signatures.
+
+
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                  [Page 7]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+5.  Discovery and resource policy
+
+   The client MUST authenticate AS metadata under [RFC8414] and verify
+   its issuer.  The AS MUST publish actor_chain_capabilities.  Its
+   profiles list advertises the exact strings supported.  An AS that
+   issues roots MUST also publish actor_chain_bootstrap_endpoint.  The
+   token endpoint and its supported authentication methods have their
+   usual OAuth metadata meanings.  A client MUST NOT assume an omitted
+   capability.  Unknown members of the capabilities object MUST be
+   ignored unless another specification defines their handling.
+
+   The following are selected fields for a Declared Full-only issuer.
+   Empty arrays advertise no support for the corresponding Verified
+   features.  An AS supporting additional profiles can advertise
+   additional values.  Advertised issuance limits are informational.
+   Every participant enforces its own acceptance limits.
+
+   {
+     "issuer": "https://as.example/",
+     "token_endpoint": "https://as.example/token",
+     "actor_chain_bootstrap_endpoint": "https://as.example/bootstrap",
+     "actor_chain_capabilities": {
+       "profiles": ["declared-full"],
+       "proof_versions": [], "commitment_versions": [],
+       "evidence_versions": [], "coverage": [], "delivery": [],
+       "limits": {"max_depth": 10, "max_inline_bytes": 32768}
+     }
+   }
+
+   The AS and client use authenticated resource policy, including
+   applicable protected resource metadata [RFC9728].  A resource
+   requiring actor-signed evidence through actor_chain_evidence_required
+   cannot be served by Declared Full.  The AS MUST reject issuance for
+   that target when it cannot meet the requirement.  Absence of this
+   member says nothing about whether the resource trusts a declaration
+   or permits full disclosure.  Sender-constraint requirements,
+   including dpop_bound_access_tokens_required where applicable, remain
+   independent.  A client preference cannot override resource policy.
+
+6.  Delegation authority, resource, and scope
+
+   At each actor transition the AS MUST authenticate the requester,
+   establish its ActorID, and authorize that actor for this subject,
+   inbound authority or bootstrap basis, outgoing resource, and
+   effective scope.  On extension it MUST establish that the current
+   actor was an intended recipient of the inbound token, directly or
+   through an authorized resource-to-client mapping.  An audience match
+   or successful client authentication alone is insufficient.  Local
+
+
+
+Prasad, et al.            Expires 12 June 2027                  [Page 8]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+   policy determines which delegation relationships are authorized.  The
+   may_act claim can inform that decision under [RFC8693].  It does not
+   record an actor occurrence.  An optional actor_token and its
+   corresponding actor_token_type can inform authorization.  When used,
+   the two parameters MUST appear together and be validated under RFC
+   8693.  The AS still establishes the authenticated actor and preserves
+   inherited history.
+
+   A native transition MUST request one resource under [RFC8707].  It is
+   a non-empty HTTPS resource identifier without user information or a
+   fragment, as in [RFC9728].  A query component SHOULD be omitted
+   unless required by the deployment.  Compare the resource by Unicode
+   code point after form decoding or JSON unescaping.  Implementations
+   MUST NOT normalize Unicode or the URI, including case, ports,
+   slashes, percent-encoding within the identifier, or query order.  A
+   redirect does not establish equality.  Never dereference an
+   identifier just because it occurs in a token or request.  Different
+   actor transitions can target different resources.
+
+   The AS restricts the token audience to the authorized resource, using
+   that resource value or its established audience mapping.  The
+   recipient checks its own audience independently.  A JWT aud may be a
+   string or an array.  Comparisons use exact string equality.  A
+   mapping must be known and authorized.  If the request also supplies
+   audience, it must agree with the authorized mapping for the one
+   resource.  A conflicting or additional target fails with
+   invalid_target.  A changed target is a new authorization decision.
+
+   Declared Full uses the OAuth scope rules in Section 3.3 of [RFC6749]
+   and the applicable grant.  Scope tokens are case-sensitive.  Sending
+   each token once expresses any non-empty requested scope set and works
+   with peers that reject repeated values.  The AS MAY narrow the grant.
+   It MUST NOT exceed the authority accepted for this actor and request.
+   An explicitly requested scope is an upper bound, with set inclusion
+   measured over lexical scope tokens.  If scope is omitted, the AS
+   applies a documented authorized default or rejects under the
+   governing OAuth rules.  It MUST still enforce the bootstrap or
+   inbound authority ceiling.  No actor-proof canonical ordering or
+   Verified empty-set default applies.  Report a differing grant in the
+   token response as OAuth requires.  A cross-domain mapping is
+   addressed in Section 10.
+
+7.  Authenticated bootstrap and root issuance
+
+
+
+
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                  [Page 9]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+7.1.  Request a bootstrap context
+
+   The initiating client sends an HTTPS POST to
+   actor_chain_bootstrap_endpoint using the UTF-8 form encoding of
+   Appendix B of [RFC6749].  It uses an AS-authorized token endpoint
+   authentication method.  When the client authenticates with a JWT, the
+   client and AS apply [RFC7523] as updated by [RFC10070].  The request
+   contains actor_chain_profile=declared-full, one resource and optional
+   scope.  The AS MUST reject repeated fields.
+
+   The AS authenticates the actor, establishes the authorized workflow
+   subject, and authorizes the profile and target.  It resolves
+   requested or default scope before creating the binding.  It generates
+   acti and creates a short-lived opaque context bound to the
+   authenticated actor, the values in the reply and its expiry.
+
+7.2.  Read the authenticated binding
+
+   Success is HTTP 200 with application/json, Cache-Control: no-store
+   and Pragma: no-cache.  The reply carries the non-empty
+   actor_chain_bootstrap_context string and the
+   actor_chain_bootstrap_binding object.
+
+   {
+     "actor_chain_bootstrap_context": "ex-opaque-handle",
+     "actor_chain_bootstrap_binding": {
+       "actor": {"iss": "https://as.example/", "sub": "A"},
+       "acti": "H3qvLZYmYk12SqaNw4Fm_g", "actp": "declared-full",
+       "sub": "U", "accepting_issuer": "https://as.example/",
+       "target_context": {
+         "resource": "https://b.example/", "scope": "review:read"
+       },
+       "expires_in": 60
+     }
+   }
+
+   The binding contains the members shown.  Only target_context.scope is
+   optional.  Each identifier is non-empty, and accepting_issuer equals
+   the authenticated metadata issuer.  The AS returns the exact
+   resource.  It includes target_context.scope using the scope syntax of
+   RFC 6749 when the maximum authorized scope set is non-empty and omits
+   it when that set is empty.  The binding permits no additional
+   members.  expires_in is a positive integer lifetime in seconds from
+   the response.  A lifetime of at most 60 seconds is RECOMMENDED.
+
+
+
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                 [Page 10]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+   The client checks its actor identity, issuer, subject binding,
+   profile, target, authorized scope and context lifetime.  It ignores
+   unknown top-level response members and stops if a required field is
+   missing or malformed.  At this stage it has a redemption context.
+
+7.3.  Redeem for the first access token
+
+   The same actor authenticates as a confidential client under RFC 6749
+   at the token endpoint.  It sends grant_type=client_credentials,
+   actor_chain_profile=declared-full, the actor_chain_bootstrap_context,
+   the exact bound resource and optional scope.  The AS checks its own
+   saved binding.  A requested or default scope at redemption must fit
+   within the bound maximum.
+
+   For first redemption, the AS MUST check the actor, issuer, subject,
+   workflow, profile, resource, scope and unexpired, unconsumed context.
+   Successful redemption consumes the context and starts the path with
+   that actor.  The AS returns the signed access token using Section 5.1
+   of [RFC6749].  The client checks the token against the binding under
+   Section 9.
+
+8.  Token exchange and full disclosure
+
+   The next actor authenticates to the AS and makes an RFC 8693 token
+   endpoint request as in Section 2.  The grant type is
+   urn:ietf:params:oauth:grant-type:token-exchange.  It supplies the
+   inbound JWT in subject_token with subject_token_type equal to
+   urn:ietf:params:oauth:token-type:access_token, the immutable
+   actor_chain_profile, one outgoing resource, and optional scope.  To
+   request an access token explicitly, it uses requested_token_type with
+   the same access-token type URI.  A JWT serialization does not change
+   this token type.
+
+   The AS MUST validate the precursor token as specified in Section 9.
+   It checks its signature, trusted issuer, intended recipient
+   relationship, validity, and applicable sender binding before
+   accepting its workflow state.  It MUST authorize this requester to
+   exchange that token and act for its subject at the target.  It MUST
+   use authoritative accepted state for that predecessor and branch.  A
+   caller-supplied act, an ordinary JWT lacking native state, and a
+   matching acti on another branch cannot establish that state.
+
+
+
+
+
+
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                 [Page 11]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+   For each accepted extension the AS MUST preserve the workflow sub,
+   acti, and actp, append one occurrence of the authenticated actor, and
+   encode the previous path inside that new outermost act.  A fresh
+   authorized extension can append an ActorID already present, including
+   the current outermost identity.  Equality of names alone does not
+   collapse two occurrences.  Reusing an existing access token at its
+   resource does not append an occurrence.
+
+   The AS MUST authorize disclosure of the complete resulting path to
+   the parties who receive the token.  If any required actor cannot be
+   disclosed, it MUST reject issuance.  Silently truncating the path,
+   switching profiles, or reusing a shorter predecessor would invalidate
+   the Full declaration.  The AS signs the successor for the exact
+   authorized target and returns the token exchange response under
+   Section 2.2.1 of [RFC8693].  The client performs the returned-token
+   checks in Section 9.
+
+9.  Access token validation
+
+9.1.  Common checks
+
+   The verifier MUST bound input size and validate the JWT syntax,
+   signature, permitted algorithm and key, exact trusted issuer,
+   appropriate audience, validity times and applicable sender binding.
+   It checks jti under the governing JWT profile and applies the replay
+   rules in Section 12.  Use distinct validation rules for access
+   tokens, client assertions and preserve grants [RFC8725].  Use
+   preconfigured issuer trust and keys or authenticated issuer metadata.
+   An untrusted header or issuer identifier cannot supply a new trust
+   anchor.
+
+   Require the exact signed profile, a non-empty string acti, and the
+   entire well-formed nested act within local limits.  Reject duplicate
+   members, missing or malformed required claims, actc and acte.  The
+   path is AS-declared.  A recipient reporting it MUST describe it as
+   such.
+
+9.2.  Checks by role
+
+   AS accepting a predecessor  Validate the token for the inbound
+      resource and establish that the authenticated actor was an
+      intended recipient.  Apply the exchange and inbound sender policy
+      before accepting the predecessor as workflow state (Section 8).
+
+   Client receiving a token  For exchange, check issued_token_type and
+
+
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                 [Page 12]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+      the applicable token_type.  At root or extension, the client MUST
+      compare the signed actp, acti and sub with the bootstrap binding
+      or predecessor.  The audience must match the authorized outgoing
+      mapping, the granted scope must fit its authorized ceiling, and
+      the disclosure must be authorized.
+
+      At root the client MUST verify that the path contains only the
+      ActorID in the authenticated bootstrap binding.  At extension the
+      client MUST verify the inherited path in order and exactly one new
+      outermost occurrence.  Its ActorID must equal the client's
+      authenticated actor identity for this exchange, as established by
+      the deployment's client-to-actor mapping.  The client rejects a
+      mismatch.  For a preservation grant or a token obtained by
+      redeeming it, see Section 10.
+
+   Protected resource accepting a presentation  Validate the token for
+      this resource and apply subject, scope, assurance, disclosure, and
+      applicable current-actor or presenter policy.  Use earlier
+      identities for informational purposes such as audit, as specified
+      in Section 4.1 of [RFC8693].  A policy requiring a complete AS
+      declaration can check the signed profile.  The declaration alone
+      cannot reveal whether the trusted issuer omitted an actor.
+
+9.3.  Binding the live presenter
+
+   A resource that relies on the current actor being the live presenter
+   MUST require a sender constraint, verify possession of the token-
+   bound key, and trust the issuer to bind that key to the authenticated
+   outermost ActorID for this resource.  To establish that binding with
+   DPoP [RFC9449], the AS authenticates the actor and validates the
+   token endpoint proof.  It binds the outgoing token to the same
+   actor's demonstrated public key using its thumbprint in cnf.jkt
+   [RFC7638].  The response uses token_type=DPoP.
+
+   The resource verifies the DPoP presentation under RFC 9449.  It
+   checks the proof signature, HTTP method and URI, freshness and
+   applicable replay or nonce rules.  It compares ath to the hash of the
+   exact access token and checks the proof key thumbprint against
+   cnf.jkt.  HTTP URI comparison for htu follows RFC 9449.
+
+   Issuance-side DPoP demonstrates possession of the key for the new
+   token.  The AS MUST separately enforce the applicable exchange and
+   sender policy for the inbound token.  This profile specifies no proof
+   to redeem a predecessor bound to a different actor's key.  Another
+   standardized sender constraint MAY be used by agreement if it binds
+   the same authenticated actor and the resource verifies possession.
+
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                 [Page 13]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+10.  Cross-domain preservation
+
+   Trusted domains can transfer the accepted path without adding an
+   actor.  This optional flow uses OAuth Identity and Authorization
+   Chaining Across Domains [I-D.ietf-oauth-identity-chaining].  The
+   source can advertise the preserve token type through
+   identity_chaining_requested_token_types_supported.  The client
+   confirms that its peers support this token type and the required
+   mappings.
+
+   The JWT bearer grant in this flow redeems an AS-issued preserve
+   assertion.  General JWT assertion grants and refresh-token issuance,
+   redemption and refresh-as-extension are outside this profile.
+
+10.1.  Get a preservation grant from the source AS
+
+   The client authenticates to the source token endpoint and sends
+   grant_type=urn:ietf:params:oauth:grant-type:token-exchange.  It sends
+   the inbound JWT as subject_token, sets subject_token_type to
+   urn:ietf:params:oauth:token-type:access_token, and includes
+   actor_chain_profile=declared-full.  It requests
+   urn:ietf:params:oauth:token-type:actor-chain-preserve in
+   requested_token_type.
+
+   The client identifies the destination AS by its URI in resource or by
+   its logical name in audience.  Either parameter can identify the
+   destination on its own.  Requested scopes follow Section 2.3.1 of
+   [I-D.ietf-oauth-identity-chaining].  The source validates the
+   incoming token, including its applicable sender constraint, and
+   authorizes the caller, the destination, the grant's authority, and
+   full disclosure.  The exchange adds no actor.
+
+   The source returns the compact JWT authorization grant in
+   access_token with issued_token_type equal to the preserve URN and
+   token_type=N_A under Section 2.2.1 of [RFC8693].  The grant carries
+   iss, sub, aud identifying the destination AS, iat, exp and jti
+   alongside its protected Actor Chain values.  It is intended for grant
+   redemption.
+
+10.2.  Redeem at the destination AS
+
+   The client posts grant_type=urn:ietf:params:oauth:grant-type:jwt-
+   bearer and the grant as assertion.  It can indicate the destination
+   resource using resource or scope under Identity Chaining.  The
+   destination uses the authenticated grant's actp to determine the
+   profile.  The destination AS verifies the grant's type, signature,
+   trusted issuer, intended AS audience, validity and subject.  It
+   checks applicable client authentication, replay policy, target and
+
+
+
+Prasad, et al.            Expires 12 June 2027                 [Page 14]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+   authority under Identity Chaining and [RFC7523].  The grant audience
+   identifies the destination AS by its issuer identifier or token
+   endpoint under Section 2.4.2 of [I-D.ietf-oauth-identity-chaining].
+
+   Before issuing a local access token, the destination AS MUST require
+   the signed actp to equal declared-full, acti to be a non-empty
+   string, and act to be a well-formed nested path under Section 4.  It
+   MUST reject a grant containing actc or acte, even if empty.  It
+   relies on the trusted source AS for the completeness of that path.
+
+   Both ASs MUST carry forward the exact decoded values of actp, acti
+   and the complete nested act.  Reserializing JSON is allowed.  The
+   grant and token MUST NOT carry actc or acte.  The path is unchanged
+   even when the AS, audience or subject representation changes.
+   Ordinary-claim transcription requires authorized, auditable mappings
+   and cannot exceed the grant's authority.  Reject an unknown mapping,
+   disclosure conflict, unmet resource requirement or a need to alter
+   these protected values.
+
+   The source compares the grant with its accepted input.  The
+   destination compares its new token with the authenticated grant.  The
+   client checks issued_token_type and token_type in the source response
+   and token_type in the destination response.  A client that can
+   authenticate both artifacts on a leg can also compare their protected
+   values.  A destination requiring proof of continuity to the original
+   token needs trusted access to that original state.  If the
+   destination resource requires the live presenter to be the unchanged
+   outer actor, the destination AS MUST establish that actor's key
+   binding or reject.  The resource verifies possession as in
+   Section 9.3.  A different redeemer's proof establishes possession of
+   the redeemer's key.  A later authorized extension can add an actor.
+
+10.3.  Grant signature and type
+
+   The compact JWS protected header MUST contain exactly alg, kid, and
+   typ.  Its type is oauth-act-preserve+jwt.  Peers implementing
+   preservation MUST support ES256 [RFC7518] and use it unless every
+   intended verifier supports an allowed alternative through
+   authenticated metadata, configuration or prior agreement.  Other
+   algorithms MUST be fully specified registered asymmetric algorithms
+   accepted by verifier policy [RFC9864].  Reject none, symmetric
+   algorithms and the deprecated polymorphic EdDSA.
+
+
+
+
+
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                 [Page 15]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+   Select the allowed algorithms before inspecting the header and verify
+   with an unambiguous key authorized for the expected issuer,
+   algorithm, type and time.  Enforce the key's type, curve and usage
+   restrictions.  The kid hint is issuer-scoped.  Signers MUST NOT reuse
+   it in that namespace for a different key while prior grants can still
+   be accepted.
+
+11.  Token introspection
+
+   A resource MAY send the exact presented JWT to an authenticated OAuth
+   token introspection endpoint [RFC7662] to check its status.  It still
+   validates the signed JWT and any sender proof itself.  The signed
+   actp and act supply the Full declaration.
+
+   Unauthorized endpoint caller  Use the RFC 7662 authentication error
+      for invalid credentials or insufficient privileges to use the
+      endpoint.
+
+   Inactive or undisclosable token  Return HTTP 200 with
+      {"active":false} and no actor state when the token is inactive or
+      the authenticated caller is unauthorized for this token.
+
+   Authorized active token  The endpoint returns HTTP 200 with active
+      set to the JSON Boolean true.  The response can include act, actp,
+      and acti.  If returned, they MUST equal their signed values.  Omit
+      a field the caller may not see.  Never return a truncated path as
+      Full.  For a DPoP-bound token, the endpoint MUST include the
+      matching cnf.jkt, even when it omits all actor claims.  If it
+      includes token_type, the value MUST be DPoP (Section 6.2 of
+      [RFC9449]).
+
+   A resource that requires introspection MUST reject the presentation
+   with HTTP 401 and invalid_token if the authenticated response reports
+   inactivity or contradicts the signed token.  An active response
+   containing actc or acte contradicts a Declared Full token.  For a
+   DPoP-bound JWT, an active response that omits the matching cnf.jkt or
+   reports another token type also fails this check.  When the resource
+   cannot obtain an authenticated status response with a Boolean active,
+   it returns HTTP 503 as specified in Section 13.
+
+   For a bearer JWT, an authorized response containing only active can
+   confirm activity.  The resource reads the declaration from the signed
+   token.  A Declared Full introspection response omits actc and acte.
+   Limit response bytes, calls and cache lifetime.  Cached status or
+   state respects expiry, revocation, key status and disclosure policy.
+
+
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                 [Page 16]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+12.  Replay, retries, and fan-out
+
+   Authenticate the current requester and check applicable grant,
+   target, sender, scope, and disclosure policy before issuance.  The AS
+   creates at most one root per bootstrap context.  It checks validity
+   before consumption and coordinates redemption across accepting
+   instances.  Failed authentication or authorization MUST NOT consume
+   an otherwise eligible context.  If authoritative state needed for a
+   safe decision is unavailable, fail closed as in Section 13.
+
+   Declared Full supplies no actor-signed request_id, replay-key tuple,
+   or retained acceptance artifact to match exact retries.  Apply the
+   replay and freshness rules of the client authentication, enclosing
+   access token or authorization grant, and sender constraint.
+   Resending an extension has no Declared Full exactly-once or
+   identical-response guarantee.  A consumed bootstrap context cannot
+   establish a fresh root.  A client faced with an uncertain outcome
+   cannot infer one new actor occurrence from each HTTP attempt.
+   Deployments providing recovery must preserve current authorization,
+   disclosure, and the one-time root binding.
+
+   Separate authorized exchanges of one predecessor can produce
+   different successors, each targeted to one resource.  They carry the
+   same workflow identifier.  A complete path is scoped to the returned
+   token's branch.  The recipient cannot enumerate siblings, prove
+   branch uniqueness, or merge histories using acti.  A preservation
+   grant uses the enclosing grant's replay controls and creates no actor
+   transition replay record.
+
+13.  Errors, challenges, and availability
+
+   The bootstrap endpoint returns OAuth JSON errors, normally HTTP 400.
+   Client-authentication failures use the governing OAuth rules,
+   including HTTP 401 and the appropriate challenge where required.
+   Token endpoint responses use [RFC6749] and [RFC8693].  Use the
+   following Actor Chain classifications.  For token exchanges that
+   explicitly select this profile, this document updates Section 2.2.2
+   of [RFC8693].  If credential validation rejects the subject_token or
+   actor_token, the AS returns invalid_grant, subject to the duplicate-
+   member rule below.  Ordinary token exchanges retain the RFC 8693
+   error classification.
+
+   invalid_request  A malformed or repeated request parameter, duplicate
+      members in a request object, an unsupported requested profile or
+      type, a forbidden profile/transition combination, or a configured
+      pre-parse size limit exceeded.
+
+   invalid_target  Unacceptable resource, unavailable target mapping, or
+
+
+
+Prasad, et al.            Expires 12 June 2027                 [Page 17]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+      inability to meet the resource's authenticated evidence or sender-
+      constraint requirement.
+
+   invalid_scope  Malformed, unknown, or unauthorized scope, including a
+      request above its authorized ceiling.
+
+   invalid_grant  A supplied subject or actor credential fails
+      validation.  Other causes are an invalid or consumed bootstrap
+      context, an invalid predecessor, failure of disclosure or
+      preservation binding, or denial of the authenticated actor's
+      authority to act for the subject.
+
+   A duplicate JSON member inside a supplied subject or actor credential
+   falls under both the malformed-object and invalid-credential
+   classifications in Section 21 of [ACTOR-CHAIN-03].  The AS MUST
+   reject that credential.  It returns invalid_request if its credential
+   validator reports the duplicate, or invalid_grant if the validator
+   reports only an invalid credential.  Either response ends that
+   request.  No particular order of checks is required when a request
+   has several faults.
+
+   Use the applicable RFC 9449 proof and nonce errors at the token
+   endpoint and the applicable DPoP challenge at the resource.  These
+   errors are distinct from Actor Chain grant and token-state failures.
+
+   Temporary inability to consult or durably update authoritative state
+   required for issuance results in HTTP 503 [RFC9110].  The AS MUST NOT
+   report success or classify uncertainty as invalid_grant.  It SHOULD
+   include Retry-After.  A client follows the applicable grant's retry
+   rules.  Error responses must not reveal internal replay or
+   authorization state.
+
+   A protected resource uses the applicable authentication scheme with
+   the RFC 9728 resource_metadata challenge parameter to point to
+   authenticated policy.  With no token, return HTTP 401 and omit an
+   OAuth error [RFC6750].  For an invalid token or one insufficient for
+   the required Actor Chain assurance, return 401 with invalid_token.
+   The challenge SHOULD include resource_metadata and omit
+   error_description.  Ordinary insufficient scope uses 403 with
+   insufficient_scope.  If a required introspection, trusted key/status,
+   or authenticated metadata service is temporarily unavailable, return
+   503, SHOULD include Retry-After, and MUST NOT mislabel the token
+   invalid or lower requirements.  The presenter should retry the same
+   token after the indicated delay.
+
+
+
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                 [Page 18]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+14.  Security Considerations
+
+   Only issuers authorized for the subject, path, and resource can make
+   a useful declaration.  A mistaken or malicious trusted issuer can
+   omit, reorder, or fabricate actors.  Protect issuance keys and
+   workflow records and apply current compromise and revocation policy.
+   Neither signed token times nor possession of an old key establishes
+   that a token predated compromise.  A resource needing independent
+   historical actor signatures cannot satisfy its policy with this
+   profile.
+
+   Implementations MUST enforce configured byte limits before deep
+   parsing, cryptographic work, decompression, or external retrieval.
+   They MUST bound chain depth, decoded header size, signatures,
+   distinct issuers, key lookups, redirects, introspection responses,
+   and network time.  The RECOMMENDED starting ceilings are 10 actors,
+   32768 bytes per compact Actor Chain JWT or inline access token, and
+   1024 bytes per decoded protected header.  Lower local limits are
+   permissible.  Exceeding a limit fails processing.  A valid
+   declaration cannot authorize network retrieval from an untrusted
+   identifier.  Use preconfigured or authenticated endpoints, bounded
+   per-issuer caches, and at most one Actor Chain introspection request
+   per validation attempt.
+
+   Use TLS for protocol endpoints.  Enforce JWT syntax, UTF-8, and JOSE
+   encoding rules.  For preserve grants reject duplicate members,
+   malformed encodings, padded base64url, unexpected protected headers,
+   wrong types, and non-integer NumericDates before semantic acceptance.
+   Accept additional ordinary authorization claims only as allowed by
+   the enclosing profile.  Keep access-token validation distinct from
+   the closed preserve-header contract.  A bearer token can be replayed
+   by a holder within its validity.  Short lifetimes limit exposure.
+   Apply Section 9.3 where presenter identity matters.
+
+15.  Privacy Considerations
+
+   A complete path exposes actor identifiers, their order, and
+   relationships.  The workflow identifier links tokens across
+   exchanges, branches, and domains that receive it.  Limit its use to
+   this workflow.  Issuers SHOULD use pairwise or pseudonymous subject
+   and actor identifiers where possible, while preserving the identity
+   values within established paths.  Use the least revealing stable
+   resource identifier that separates authorized targets.  Avoid tenant,
+   user, or business data in query strings.
+
+   The AS is responsible for enforcing disclosure to each client,
+   resource, introspection caller, and destination AS.  If a recipient
+   may not see even one actor, no Declared Full token for that path can
+
+
+
+Prasad, et al.            Expires 12 June 2027                 [Page 19]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+   be issued to it.  Prevent disclosure through claims, errors, logs,
+   and auxiliary encodings as well as through act.  Operators MUST
+   restrict access by purpose and audience, encrypt sensitive records,
+   limit retention, and log disclosures.  Discard replay records after
+   their required lifetime.  Replication or caching MUST NOT expand the
+   audience.  Any overlay used by agreement must preserve the complete
+   declaration and its validation.
+
+16.  IANA Considerations
+
+   This document uses the provisional names listed below.  Section 26 of
+   [ACTOR-CHAIN-03] contains their registration requests.  For this
+   edition, those requests remain with the parent draft.  Each name has
+   the same meaning in both documents.  RFC 8693 already defines act.
+
+   _Note to reviewers:_ If this document advances first, the authors
+   will coordinate which document carries each shared registration and
+   its reference before requesting IANA action.
+
+   *  The JWT claims and OAuth token introspection response members are
+      actp and acti.
+
+   *  The OAuth parameters are actor_chain_profile (bootstrap and token
+      requests), actor_chain_bootstrap_context (bootstrap response and
+      token request), and actor_chain_bootstrap_binding (bootstrap
+      response).
+
+   *  The AS metadata members are actor_chain_bootstrap_endpoint and
+      actor_chain_capabilities.  The resource metadata member
+      actor_chain_evidence_required constrains whether a Declared token
+      is usable.
+
+   *  Preservation uses the OAuth URI urn:ietf:params:oauth:token-
+      type:actor-chain-preserve and media type application/oauth-act-
+      preserve+jwt.  Identity Chaining specifies its own capability
+      metadata.
+
+17.  References
+
+17.1.  Normative References
+
+   [I-D.ietf-oauth-identity-chaining]
+              Schwenkschuster, A., Kasselman, P., Burgin, K., Jenkins,
+              M. J., Campbell, B., and A. Parecki, "OAuth Identity and
+              Authorization Chaining Across Domains", Work in Progress,
+              Internet-Draft, draft-ietf-oauth-identity-chaining-17, 19
+              July 2026, <https://datatracker.ietf.org/doc/html/draft-
+              ietf-oauth-identity-chaining-17>.
+
+
+
+Prasad, et al.            Expires 12 June 2027                 [Page 20]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+   [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
+              Requirement Levels", BCP 14, RFC 2119,
+              DOI 10.17487/RFC2119, March 1997,
+              <https://www.rfc-editor.org/info/rfc2119>.
+
+   [RFC6749]  Hardt, D., Ed., "The OAuth 2.0 Authorization Framework",
+              RFC 6749, DOI 10.17487/RFC6749, October 2012,
+              <https://www.rfc-editor.org/info/rfc6749>.
+
+   [RFC6750]  Jones, M. and D. Hardt, "The OAuth 2.0 Authorization
+              Framework: Bearer Token Usage", RFC 6750,
+              DOI 10.17487/RFC6750, October 2012,
+              <https://www.rfc-editor.org/info/rfc6750>.
+
+   [RFC7515]  Jones, M., Bradley, J., and N. Sakimura, "JSON Web
+              Signature (JWS)", RFC 7515, DOI 10.17487/RFC7515, May
+              2015, <https://www.rfc-editor.org/info/rfc7515>.
+
+   [RFC7518]  Jones, M., "JSON Web Algorithms (JWA)", RFC 7518,
+              DOI 10.17487/RFC7518, May 2015,
+              <https://www.rfc-editor.org/info/rfc7518>.
+
+   [RFC7519]  Jones, M., Bradley, J., and N. Sakimura, "JSON Web Token
+              (JWT)", RFC 7519, DOI 10.17487/RFC7519, May 2015,
+              <https://www.rfc-editor.org/info/rfc7519>.
+
+   [RFC7523]  Jones, M., Campbell, B., and C. Mortimore, "JSON Web Token
+              (JWT) Profile for OAuth 2.0 Client Authentication and
+              Authorization Grants", RFC 7523, DOI 10.17487/RFC7523, May
+              2015, <https://www.rfc-editor.org/info/rfc7523>.
+
+   [RFC7638]  Jones, M. and N. Sakimura, "JSON Web Key (JWK)
+              Thumbprint", RFC 7638, DOI 10.17487/RFC7638, September
+              2015, <https://www.rfc-editor.org/info/rfc7638>.
+
+   [RFC7662]  Richer, J., Ed., "OAuth 2.0 Token Introspection",
+              RFC 7662, DOI 10.17487/RFC7662, October 2015,
+              <https://www.rfc-editor.org/info/rfc7662>.
+
+   [RFC8174]  Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC
+              2119 Key Words", BCP 14, RFC 8174, DOI 10.17487/RFC8174,
+              May 2017, <https://www.rfc-editor.org/info/rfc8174>.
+
+   [RFC8414]  Jones, M., Sakimura, N., and J. Bradley, "OAuth 2.0
+              Authorization Server Metadata", RFC 8414,
+              DOI 10.17487/RFC8414, June 2018,
+              <https://www.rfc-editor.org/info/rfc8414>.
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                 [Page 21]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+   [RFC8693]  Jones, M., Nadalin, A., Campbell, B., Ed., Bradley, J.,
+              and C. Mortimore, "OAuth 2.0 Token Exchange", RFC 8693,
+              DOI 10.17487/RFC8693, January 2020,
+              <https://www.rfc-editor.org/info/rfc8693>.
+
+   [RFC8707]  Campbell, B., Bradley, J., and H. Tschofenig, "Resource
+              Indicators for OAuth 2.0", RFC 8707, DOI 10.17487/RFC8707,
+              February 2020, <https://www.rfc-editor.org/info/rfc8707>.
+
+   [RFC8725]  Sheffer, Y., Hardt, D., and M. Jones, "JSON Web Token Best
+              Current Practices", BCP 225, RFC 8725,
+              DOI 10.17487/RFC8725, February 2020,
+              <https://www.rfc-editor.org/info/rfc8725>.
+
+   [RFC9068]  Bertocci, V., "JSON Web Token (JWT) Profile for OAuth 2.0
+              Access Tokens", RFC 9068, DOI 10.17487/RFC9068, October
+              2021, <https://www.rfc-editor.org/info/rfc9068>.
+
+   [RFC9110]  Fielding, R., Ed., Nottingham, M., Ed., and J. Reschke,
+              Ed., "HTTP Semantics", STD 97, RFC 9110,
+              DOI 10.17487/RFC9110, June 2022,
+              <https://www.rfc-editor.org/info/rfc9110>.
+
+   [RFC9449]  Fett, D., Campbell, B., Bradley, J., Lodderstedt, T.,
+              Jones, M., and D. Waite, "OAuth 2.0 Demonstrating Proof of
+              Possession (DPoP)", RFC 9449, DOI 10.17487/RFC9449,
+              September 2023, <https://www.rfc-editor.org/info/rfc9449>.
+
+   [RFC9728]  Jones, M.B., Hunt, P., and A. Parecki, "OAuth 2.0
+              Protected Resource Metadata", RFC 9728,
+              DOI 10.17487/RFC9728, April 2025,
+              <https://www.rfc-editor.org/info/rfc9728>.
+
+   [RFC9864]  Jones, M.B. and O. Steele, "Fully-Specified Algorithms for
+              JSON Object Signing and Encryption (JOSE) and CBOR Object
+              Signing and Encryption (COSE)", RFC 9864,
+              DOI 10.17487/RFC9864, October 2025,
+              <https://www.rfc-editor.org/info/rfc9864>.
+
+   [RFC10070] Jones, M. B., Campbell, B., Mortimore, C., and F. Skokan,
+              "Updates to OAuth 2.0 JSON Web Token (JWT) Client
+              Authentication and Assertion-Based Authorization Grants",
+              RFC 10070, DOI 10.17487/RFC10070, November 2026,
+              <https://www.rfc-editor.org/info/rfc10070>.
+
+17.2.  Informative References
+
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                 [Page 22]
+
+Internet-Draft      OAuth Actor Chain: Declared Full       December 2026
+
+
+   [ACTOR-CHAIN-03]
+              Prasad, A., Krishnan, R., Lopez, D., Addepalli, S., and S.
+              Krishnan, "OAuth Actor Chain: Protocol and
+              Interoperability", Work in Progress, Internet-Draft,
+              draft-mw-oauth-actor-chain-03, 1 November 2026,
+              <https://www.ietf.org/archive/id/draft-mw-oauth-actor-
+              chain-03.html>.
+
+   [ACTOR-CHAIN-OVERVIEW]
+              Prasad, A., Krishnan, R., Lopez, D., Addepalli, S., and S.
+              Krishnan, "OAuth Actor Chain: Overview and Design", Work
+              in Progress, Internet-Draft, draft-mw-oauth-actor-chain-
+              overview-01, 1 November 2026,
+              <https://www.ietf.org/archive/id/draft-mw-oauth-actor-
+              chain-overview-01.html>.
+
+   [SPICE-ACTOR-CHAIN-00]
+              Prasad, A., Krishnan, R., Lopez, D., and S. Addepalli,
+              "Cryptographically Verifiable Actor Chain for OAuth 2.0
+              Token Exchange", Work in Progress, Internet-Draft, draft-
+              mw-spice-actor-chain-00, 25 February 2026,
+              <https://datatracker.ietf.org/doc/draft-mw-spice-actor-
+              chain/00/>.
+
+Authors' Addresses
+
+   A Prasad
+   Email: ap1729@gmail.com
+
+
+   Ram Krishnan
+   Email: ramkri123@gmail.com
+
+
+   Diego R. Lopez
+   Email: diego.r.lopez@telefonica.com
+
+
+   Srinivasa Addepalli
+   Email: srinivasa.addepalli@aryaka.com
+
+
+   Suresh Krishnan
+   Email: suresh.krishnan@gmail.com
+
+
+
+
+
+
+
+Prasad, et al.            Expires 12 June 2027                 [Page 23]
